@@ -47,13 +47,30 @@ Use SVG files in `fixtures/svg/`.
 These apply after the fused MVP exists.
 
 - Upload at least three SVGs.
+- Upload multiple SVGs in one selection or drag-and-drop action.
 - Confirm each upload becomes a panel.
+- Confirm the app uses the fused three-column layout: assembly left, canvas center, inspector right.
+- Confirm the center canvas is the export composition, not a separate preview-only mode.
 - Confirm panel selection changes inspector state.
+- Click blank canvas space and confirm the inspector returns to global scope.
 - Delete one panel and confirm the canvas updates.
 - Reorder panels and confirm labels update predictably.
+- Hide one panel label and confirm other labels keep their current order.
+- Change label format between `A.`, `A`, `1.`, `1`, and hidden.
+- Change label position between above, left, right, and below.
+- Change label distance and confirm labels do not collide with panels.
+- Change layout mode between auto wrap, grid, force row, and force column.
+- Change row alignment between top, center, and bottom.
+- Toggle preview grid on and off.
+- Confirm all panels stay readable when three or more panels are composed.
 - Apply shared theme across all panels.
 - Apply a selected-panel theme override.
+- Confirm applying a palette to all panels maps each panel's first data series to the same first theme color.
+- Confirm neutral text, axes, and grid colors are not unexpectedly remapped by palette presets.
 - Edit one text node in a selected panel.
+- Click a text node and confirm the selection frame tightly surrounds the rendered text.
+- Apply visual text normalization and confirm all selected source text nodes receive scale-aware font-size edits.
+- Inspect composed SVG panel groups and confirm `data-panel-scale` is present.
 - Auto-layout panels in a grid.
 - Export combined master SVG.
 - Export high-resolution PNG.

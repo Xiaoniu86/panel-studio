@@ -1,61 +1,74 @@
 // components/PreviewOverlay.js
-// Transparent SVG overlay for text drag + rotation interaction.
-// Sits on top of the dangerouslySetInnerHTML preview div.
+// Pixel-aligned overlay for selecting, dragging, and rotating SVG text.
 
 import { useState, useEffect, useRef, useCallback } from "react";
 
 const ACCENT = "#6C63FF";
 
-/**
- * Directly set transform on the preview DOM element (60fps during drag).
- * On mouseup the state commits and applyTheme re-renders with same values.
- */
-function directlyTransformText(previewRef, textId, dx, dy, rotation, cx, cy) {
-  const svgEl = previewRef.current?.querySelector("svg");
-  if (!svgEl) return;
-  const idx = parseInt(textId.replace("text_", ""), 10);
-  const el = svgEl.querySelectorAll("text")[idx];
-  if (!el) return;
-
-  // Preserve original transform on first call
-  if (!el.hasAttribute("data-orig-transform")) {
-    el.setAttribute("data-orig-transform", el.getAttribute("transform") || "");
-  }
-  const orig = el.getAttribute("data-orig-transform");
-
-  let t = "";
-  if (dx || dy) t += `translate(${dx}, ${dy}) `;
-  if (rotation) t += `rotate(${rotation}, ${cx}, ${cy}) `;
-  el.setAttribute("transform", `${t}${orig}`.trim());
-}
-
-/** Read viewBox from the rendered preview SVG. */
-function getViewBox(previewRef) {
+function getTextElement(previewRef, textId, panelId) {
   const svgEl = previewRef.current?.querySelector("svg");
   if (!svgEl) return null;
-  const vb = svgEl.getAttribute("viewBox");
-  if (!vb) return null;
-  const parts = vb.trim().split(/\s+/).map(Number);
-  if (parts.length === 4) return parts;
-  return null;
+  const escaped = textId.replace(/"/g, '\\"');
+  const panelRoot = panelId
+    ? svgEl.querySelector(`[data-panel-id="${panelId.replace(/"/g, '\\"')}"]`)
+    : svgEl;
+  const byId = panelRoot?.querySelector(`[data-panel-text-id="${escaped}"]`);
+  if (byId) return byId;
+  const idx = parseInt(textId.replace("text_", ""), 10);
+  return panelRoot?.querySelectorAll("text")[idx] || null;
 }
 
-/** Get bounding box of a text element in SVG user-space coordinates. */
-function getTextBBox(previewRef, textId) {
-  const svgEl = previewRef.current?.querySelector("svg");
-  if (!svgEl) return null;
-  const idx = parseInt(textId.replace("text_", ""), 10);
-  const el = svgEl.querySelectorAll("text")[idx];
-  if (!el) return null;
+function getRenderedBox(previewRef, textId, panelId) {
+  const container = previewRef.current;
+  const el = getTextElement(previewRef, textId, panelId);
+  if (!container || !el) return null;
+
   try {
-    const bbox = el.getBBox();
-    return { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height };
+    const box = el.getBoundingClientRect();
+    const frame = container.querySelector('[data-preview-frame="true"]') || container;
+    const frameBox = frame.getBoundingClientRect();
+    return {
+      x: box.left - frameBox.left,
+      y: box.top - frameBox.top,
+      width: Math.max(1, box.width),
+      height: Math.max(1, box.height),
+    };
   } catch {
     return null;
   }
 }
 
-/** Convert screen coords to SVG user-space coords. */
+function getSvgTextCenter(previewRef, textId, panelId, fallbackNode) {
+  const el = getTextElement(previewRef, textId, panelId);
+  try {
+    const bbox = el?.getBBox();
+    if (bbox) {
+      return {
+        x: bbox.x + bbox.width / 2,
+        y: bbox.y + bbox.height / 2,
+      };
+    }
+  } catch {
+    // Fall through to the original text anchor.
+  }
+  return { x: fallbackNode?.x || 0, y: fallbackNode?.y || 0 };
+}
+
+function directlyTransformText(previewRef, textId, panelId, dx, dy, rotation, cx, cy) {
+  const el = getTextElement(previewRef, textId, panelId);
+  if (!el) return;
+
+  if (!el.hasAttribute("data-orig-transform")) {
+    el.setAttribute("data-orig-transform", el.getAttribute("transform") || "");
+  }
+  const orig = el.getAttribute("data-orig-transform");
+
+  let transform = "";
+  if (dx || dy) transform += `translate(${dx}, ${dy}) `;
+  if (rotation) transform += `rotate(${rotation}, ${cx}, ${cy}) `;
+  el.setAttribute("transform", `${transform}${orig}`.trim());
+}
+
 function screenToSVG(previewRef, screenX, screenY) {
   const svgEl = previewRef.current?.querySelector("svg");
   if (!svgEl) return { x: screenX, y: screenY };
@@ -71,40 +84,52 @@ function screenToSVG(previewRef, screenX, screenY) {
   }
 }
 
+function cleanupPreviewTransform(previewRef) {
+  const svgEl = previewRef.current?.querySelector("svg");
+  svgEl?.querySelectorAll("[data-orig-transform]").forEach(el =>
+    el.removeAttribute("data-orig-transform")
+  );
+}
+
 export default function PreviewOverlay({
   previewRef,
   textNodes,
   textEdits,
   selectedTextId,
+  selectedPanelId,
   onTextEditMulti,
   previewSvg,
 }) {
-  const [viewBox, setViewBox] = useState(null);
-  const [bbox, setBBox] = useState(null);
+  const [box, setBox] = useState(null);
   const dragState = useRef(null);
   const rotateState = useRef(null);
 
-  // Sync viewBox from rendered SVG
-  useEffect(() => {
-    const vb = getViewBox(previewRef);
-    if (vb) setViewBox(vb.join(" "));
-  }, [previewRef, previewSvg]);
+  const refreshBox = useCallback(() => {
+    setBox(getRenderedBox(previewRef, selectedTextId, selectedPanelId));
+  }, [previewRef, selectedPanelId, selectedTextId]);
 
-  // Compute bbox of selected text
   useEffect(() => {
-    if (!selectedTextId || !previewSvg) { setBBox(null); return; }
-    // Small delay for DOM to update after applyTheme
-    const t = setTimeout(() => {
-      setBBox(getTextBBox(previewRef, selectedTextId));
-    }, 50);
-    return () => clearTimeout(t);
-  }, [selectedTextId, previewSvg, previewRef]);
+    if (!selectedTextId || !previewSvg) {
+      setBox(null);
+      return undefined;
+    }
 
-  // ── Drag handlers ──────────────────────────────────────────────────────────
+    const t = setTimeout(refreshBox, 50);
+    window.addEventListener("resize", refreshBox);
+    const container = previewRef.current;
+    container?.addEventListener("scroll", refreshBox);
+
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", refreshBox);
+      container?.removeEventListener("scroll", refreshBox);
+    };
+  }, [previewSvg, previewRef, refreshBox, selectedTextId]);
 
   const handleDragStart = useCallback((e) => {
     e.stopPropagation();
     e.preventDefault();
+
     const edit = textEdits?.[selectedTextId] || {};
     const startSVG = screenToSVG(previewRef, e.clientX, e.clientY);
     dragState.current = {
@@ -119,78 +144,67 @@ export default function PreviewOverlay({
       const cur = screenToSVG(previewRef, ev.clientX, ev.clientY);
       const dx = dragState.current.initDx + (cur.x - dragState.current.startX);
       const dy = dragState.current.initDy + (cur.y - dragState.current.startY);
-      // Get rotation + center for direct DOM
       const edit2 = textEdits?.[selectedTextId] || {};
       const node = textNodes?.find(n => n.id === selectedTextId);
-      const cx = node?.x || 0;
-      const cy = node?.y || 0;
-      directlyTransformText(previewRef, selectedTextId, dx, dy, edit2.newRotation || 0, cx, cy);
-      // Update local ref for commit
+      const center = getSvgTextCenter(previewRef, selectedTextId, selectedPanelId, node);
+      directlyTransformText(previewRef, selectedTextId, selectedPanelId, dx, dy, edit2.newRotation || 0, center.x, center.y);
       dragState.current.lastDx = dx;
       dragState.current.lastDy = dy;
+      refreshBox();
     };
 
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
-      if (dragState.current && (dragState.current.lastDx !== undefined)) {
+      if (dragState.current && dragState.current.lastDx !== undefined) {
         onTextEditMulti(selectedTextId, {
           newDx: Math.round(dragState.current.lastDx * 100) / 100,
           newDy: Math.round(dragState.current.lastDy * 100) / 100,
         });
       }
-      // Clean up data-orig-transform
-      const svgEl = previewRef.current?.querySelector("svg");
-      if (svgEl) {
-        svgEl.querySelectorAll("[data-orig-transform]").forEach(el =>
-          el.removeAttribute("data-orig-transform")
-        );
-      }
+      cleanupPreviewTransform(previewRef);
       dragState.current = null;
+      refreshBox();
     };
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [selectedTextId, textEdits, textNodes, previewRef, onTextEditMulti]);
-
-  // ── Rotate handlers ────────────────────────────────────────────────────────
+  }, [onTextEditMulti, previewRef, refreshBox, selectedPanelId, selectedTextId, textEdits, textNodes]);
 
   const handleRotateStart = useCallback((e) => {
     e.stopPropagation();
     e.preventDefault();
-    if (!bbox) return;
 
     const node = textNodes?.find(n => n.id === selectedTextId);
+    const center = getSvgTextCenter(previewRef, selectedTextId, selectedPanelId, node);
     const edit = textEdits?.[selectedTextId] || {};
-    // Center of the bbox
-    const cx = bbox.x + bbox.width / 2;
-    const cy = bbox.y + bbox.height / 2;
     const startSVG = screenToSVG(previewRef, e.clientX, e.clientY);
-    const startAngle = Math.atan2(startSVG.y - cy, startSVG.x - cx) * (180 / Math.PI);
+    const startAngle = Math.atan2(startSVG.y - center.y, startSVG.x - center.x) * (180 / Math.PI);
 
     rotateState.current = {
-      cx, cy,
+      center,
       startAngle,
       initRotation: edit.newRotation || 0,
-      nodeCx: node?.x || 0,
-      nodeCy: node?.y || 0,
     };
 
     const onMove = (ev) => {
       if (!rotateState.current) return;
       const cur = screenToSVG(previewRef, ev.clientX, ev.clientY);
-      const angle = Math.atan2(cur.y - rotateState.current.cy, cur.x - rotateState.current.cx) * (180 / Math.PI);
-      const delta = angle - rotateState.current.startAngle;
-      const rotation = rotateState.current.initRotation + delta;
-
+      const angle = Math.atan2(cur.y - rotateState.current.center.y, cur.x - rotateState.current.center.x) * (180 / Math.PI);
+      const rotation = rotateState.current.initRotation + (angle - rotateState.current.startAngle);
       const edit2 = textEdits?.[selectedTextId] || {};
       directlyTransformText(
-        previewRef, selectedTextId,
-        edit2.newDx || 0, edit2.newDy || 0,
+        previewRef,
+        selectedTextId,
+        selectedPanelId,
+        edit2.newDx || 0,
+        edit2.newDy || 0,
         rotation,
-        rotateState.current.nodeCx, rotateState.current.nodeCy
+        rotateState.current.center.x,
+        rotateState.current.center.y
       );
       rotateState.current.lastRotation = rotation;
+      refreshBox();
     };
 
     const onUp = () => {
@@ -201,78 +215,63 @@ export default function PreviewOverlay({
           newRotation: Math.round(rotateState.current.lastRotation * 10) / 10,
         });
       }
-      // Clean up data-orig-transform
-      const svgEl = previewRef.current?.querySelector("svg");
-      if (svgEl) {
-        svgEl.querySelectorAll("[data-orig-transform]").forEach(el =>
-          el.removeAttribute("data-orig-transform")
-        );
-      }
+      cleanupPreviewTransform(previewRef);
       rotateState.current = null;
+      refreshBox();
     };
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [selectedTextId, bbox, textEdits, textNodes, previewRef, onTextEditMulti]);
+  }, [onTextEditMulti, previewRef, refreshBox, selectedPanelId, selectedTextId, textEdits, textNodes]);
 
-  if (!viewBox || !bbox) return null;
+  if (!box) return null;
 
-  const cx = bbox.x + bbox.width / 2;
   const pad = 4;
-  const handleDist = 24;
+  const handleSize = 11;
 
   return (
-    <svg
-      viewBox={viewBox}
-      style={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        pointerEvents: "none",
-      }}
-    >
-      {/* Selection dashed box */}
-      <rect
-        x={bbox.x - pad}
-        y={bbox.y - pad}
-        width={bbox.width + pad * 2}
-        height={bbox.height + pad * 2}
-        fill="none"
-        stroke={ACCENT}
-        strokeWidth={1}
-        strokeDasharray="4 2"
-      />
-      {/* Drag area (transparent, captures mouse) */}
-      <rect
-        x={bbox.x - pad}
-        y={bbox.y - pad}
-        width={bbox.width + pad * 2}
-        height={bbox.height + pad * 2}
-        fill="transparent"
-        style={{ pointerEvents: "all", cursor: "move" }}
+    <div style={{ position:"absolute", inset:0, pointerEvents:"none", zIndex:8 }}>
+      <div
+        data-panel-text-selection="box"
+        style={{
+          position:"absolute",
+          left:box.x - pad,
+          top:box.y - pad,
+          width:box.width + pad * 2,
+          height:box.height + pad * 2,
+          border:`1px dashed ${ACCENT}`,
+          cursor:"move",
+          pointerEvents:"all",
+        }}
         onMouseDown={handleDragStart}
       />
-      {/* Rotation handle line */}
-      <line
-        x1={cx}
-        y1={bbox.y - pad}
-        x2={cx}
-        y2={bbox.y - handleDist}
-        stroke={ACCENT}
-        strokeWidth={1}
+      <div
+        data-panel-text-selection="line"
+        style={{
+          position:"absolute",
+          left:box.x + box.width / 2,
+          top:box.y - 28,
+          width:1,
+          height:24,
+          background:ACCENT,
+        }}
       />
-      {/* Rotation handle circle */}
-      <circle
-        cx={cx}
-        cy={bbox.y - handleDist - 4}
-        r={5}
-        fill={ACCENT}
-        stroke="white"
-        strokeWidth={1.5}
-        style={{ pointerEvents: "all", cursor: "grab" }}
+      <div
+        data-panel-text-selection="handle"
+        style={{
+          position:"absolute",
+          left:box.x + box.width / 2 - handleSize / 2,
+          top:box.y - 34,
+          width:handleSize,
+          height:handleSize,
+          borderRadius:"50%",
+          background:ACCENT,
+          border:"1.5px solid #ffffff",
+          cursor:"grab",
+          pointerEvents:"all",
+        }}
         onMouseDown={handleRotateStart}
       />
-    </svg>
+    </div>
   );
 }

@@ -13,8 +13,8 @@
 
 - Area: text editing
 - Risk: repeated tick labels or legend text may select the wrong node.
-- Evidence: preview click maps by `textContent`.
-- Fix direction: assign stable `data-svgthemer-text-id` attributes during render and use those ids for selection.
+- Evidence: preview click previously mapped by `textContent`.
+- Fix direction: continue hardening text editing for transformed and nested text nodes.
 
 ### P1: Undo/Redo Button State Can Lag
 
@@ -29,6 +29,24 @@
 - Risk: split-screen and mobile workflows still need deeper design review as multi-panel controls grow.
 - Evidence: the confirmed 390 x 844 preview collapse was fixed with a breakpoint, but the inspector is still dense on narrow screens.
 - Fix direction: add a mature collapsible inspector and denser panel controls.
+
+### P1: Global Inspector Scope Is Not Yet Complete
+
+- Area: theming
+- Risk: palette presets and visual text normalization can apply globally, but manual color edits and individual text edits still operate on the selected panel.
+- Fix direction: add explicit global/selected scope handling for every inspector control.
+
+### P1: Visual Text Normalization Is Font-Size Based Only
+
+- Area: text editing
+- Risk: `Apply all` normalizes SVG `font-size` by panel scale, but rendered bounding boxes can still differ for rotated text, mixed fonts, superscripts, or very different glyph content.
+- Fix direction: add role-aware normalization and optional rendered-bbox calibration after the core drag/layout model is stable.
+
+### P2: Selected Panel Outline Covers The Whole Layout Cell
+
+- Area: canvas editing
+- Risk: the selected panel outline currently highlights the fixed panel cell, not just the plot content, which can feel visually broad.
+- Fix direction: keep the cell outline for drag/snap work, then add a secondary plot-content outline when manual layout editing is introduced.
 
 ### P1: PNG Export Has Fragile Dimension Handling
 
@@ -56,6 +74,21 @@
 - Fix direction: self-host fonts or switch to a system-font stack for the core scientific UI.
 
 ## Resolved
+
+### 2026-07-21: Text Selection Overlay Could Drift Away From Text
+
+- Area: text editing
+- Fix: injected stable `data-panel-text-id` attributes into rendered SVG text nodes and switched the overlay to rendered pixel coordinates.
+
+### 2026-07-21: Panel Labels Did Not Follow Reordered Panels
+
+- Area: panel layout
+- Fix: labels are now generated from current panel position unless an active panel override is set.
+
+### 2026-07-21: Some Panels Could Render Extremely Small In Layout
+
+- Area: panel layout
+- Fix: composed layout now uses fixed cells with per-panel aspect-ratio fitting instead of only max-width scaling.
 
 ### 2026-07-21: Product Branding Still Used SVG Themer
 

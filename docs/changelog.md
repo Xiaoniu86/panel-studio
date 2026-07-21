@@ -19,3 +19,22 @@
 - Added panel strip controls for selecting, deleting, and reordering panels.
 - Added a first-pass composed master SVG that preserves nested SVG text nodes.
 - Added a responsive breakpoint that fixes the confirmed 390px preview collapse.
+- Added layout controls for columns, gap, margin, cell size, label format, and label size.
+- Added per-panel label hiding and custom active-panel labels.
+- Changed default panel labels to derive from current order so reorder operations keep labels sequential.
+- Normalized layout composition with fixed cells and aspect-ratio fitting.
+- Added active-panel vs all-panels palette preset scope.
+- Changed palette presets to preserve neutral/text/axis colors while mapping data colors by series order.
+- Injected stable text ids and changed the text selection overlay to pixel-aligned rendered bounds.
+- Added multi-file SVG upload for file picker and drag-and-drop.
+- Added layout mode controls: auto wrap, grid, force row, and force column.
+- Added row alignment controls: top, center, and bottom.
+- Added label position and label distance controls.
+- Added a preview-only grid overlay.
+- Refactored the active/layout split into a three-column fused workspace: assembly controls, WYSIWYG canvas, and inspector.
+- Split canvas-only selection rendering from export SVG output.
+- Added panel layout metadata with per-panel scale values for future drag/snap and scale-aware text tooling.
+- Added a first global visual text-size normalizer that preserves SVG text elements while compensating for panel scale.
+- Changed PNG export default to 3x.
+- Added rendered-content fit metrics during SVG import so complex SVGs with large blank viewBoxes are fitted by visible content when possible.
+- Changed the preview grid overlay to visible purple grid lines above the white canvas.

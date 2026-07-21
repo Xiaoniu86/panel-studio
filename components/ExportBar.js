@@ -21,7 +21,7 @@ if (typeof document !== 'undefined') {
 }
 
 export default function ExportBar({ svgText, fileName }) {
-  const [pngScale,   setPngScale]   = useState(2);
+  const [pngScale,   setPngScale]   = useState(3);
   const [exporting,  setExporting]  = useState(null);  // null | "png" | "done"
 
   const baseName = (fileName || "figure").replace(/\.svg$/i, "");

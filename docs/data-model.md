@@ -37,8 +37,16 @@ type FigurePanel = {
 Initial implementation note:
 
 - `lib/panelProject.js` now provides panel ids, default alphabetical labels, SVG metric extraction, and a first-pass composed master SVG.
-- The current editor edits one active panel at a time, while the layout preview composes all loaded panels.
+- The editor now uses a fused three-column workspace: left assembly/layout controls, center WYSIWYG export canvas, and right global/selected-panel inspector.
+- The center canvas always renders the composed master SVG; editor-only selection overlays are kept separate from the export SVG.
+- The current editor edits one selected panel at a time for detailed text/color controls, while global presets can update all loaded panels.
 - Per-panel editable state is stored on each panel so switching, deleting, and reordering can evolve without rewriting the project model.
+- Labels are position-derived by default and can be hidden or overridden per panel.
+- Layout settings currently include layout mode, row alignment, columns, gap, margin, cell width, cell height, label format, label position, label distance, label font size, and preview grid settings.
+- Palette presets can be applied to the selected panel or globally; data colors are mapped by series order while neutral/text/axis colors are preserved.
+- Composed SVG panel groups carry `data-panel-scale`, and the layout core exposes cell metadata for scale-aware text normalization and future drag/snap layout.
+- The first global visual text-size normalizer sets internal SVG font sizes to `targetVisualSize / panelScale`, preserving editable `<text>` nodes.
+- Imported panels may carry `fitMetrics`, measured from rendered SVG content after removing common full-canvas white backgrounds. Layout uses `fitMetrics` before raw SVG metrics to avoid tiny panels caused by large blank viewBoxes.
 
 ## Panel Frame
 

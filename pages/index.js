@@ -3,7 +3,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import Head from "next/head";
 import { parseSVG, applyTheme } from "../lib/svgParser";
 import { loadPatch } from "../lib/patches";
-import { composePanelSvg, createPanelId, labelForIndex } from "../lib/panelProject";
+import { composePanelSvg, createPanelId, getPanelLayoutCells, getSvgMetrics, resolvePanelLabel } from "../lib/panelProject";
 import useUndoRedo from "../lib/useUndoRedo";
 import ControlPanel from "../components/ControlPanel";
 import ColorMapper  from "../components/ColorMapper";
@@ -25,6 +25,22 @@ const INITIAL_EDITABLE = {
 };
 
 const NEUTRAL = new Set(['#ffffff', '#000000']);
+const NON_DATA_ROLES = new Set(["axis", "axislabel", "tick", "grid", "spine", "legend", "title", "background", "other"]);
+const DEFAULT_LAYOUT = {
+  mode: "grid",
+  alignMode: "center",
+  columns: 2,
+  gap: 32,
+  padding: 48,
+  cellWidth: 420,
+  cellHeight: 320,
+  labelFormat: "letter-dot",
+  labelPosition: "top",
+  labelDistance: 10,
+  labelFontSize: 20,
+  showGrid: false,
+  gridSize: 20,
+};
 
 function buildInitialEditable(parsed, patch) {
   const initControls = {};
@@ -45,11 +61,122 @@ function buildInitialEditable(parsed, patch) {
   };
 }
 
+function isNeutralColor(hex, entries = []) {
+  if (NEUTRAL.has(hex)) return true;
+  if (/^#([0-9a-f]{2})\1\1$/i.test(hex)) return true;
+  return entries.length > 0 && entries.every(entry => NON_DATA_ROLES.has(entry.role));
+}
+
+function buildPresetColorMap(colorGroups, preset) {
+  const dataColors = [];
+  const neutralColors = [];
+
+  Object.entries(colorGroups || {}).forEach(([hex, entries]) => {
+    if (isNeutralColor(hex, entries)) neutralColors.push(hex);
+    else dataColors.push(hex);
+  });
+
+  const map = {};
+  neutralColors.forEach(hex => { map[hex] = hex; });
+  dataColors.forEach((hex, index) => {
+    map[hex] = preset.colors[index % preset.colors.length];
+  });
+  return map;
+}
+
+function themedSvgFromPanel(panel, editableOverride = panel.editable) {
+  const textEditsList = Object.entries(editableOverride.textEdits || {}).map(([id, edit]) => ({ id, ...edit }));
+  const gradientStops = {};
+  for (const [gradId, colorArr] of Object.entries(editableOverride.gradientEdits || {})) {
+    gradientStops[gradId] = colorArr;
+  }
+
+  return applyTheme(panel.svgText, {
+    colorMap: editableOverride.colorMap,
+    fontFamily: editableOverride.globalFont || null,
+    fontSizeScale: editableOverride.globalFontSize !== 1 ? editableOverride.globalFontSize : null,
+    textEdits: textEditsList,
+    gradientStops,
+    canvasPadding: editableOverride.canvasPadding || { top: 0, bottom: 0, left: 0, right: 0 },
+    canvasPaddingColor: editableOverride.canvasPaddingColor || "#ffffff",
+    controls: editableOverride.controls,
+    controlDefs: panel.patch?.controls,
+  });
+}
+
+function removeFullCanvasBackgrounds(svgEl, metrics) {
+  const [vx, vy, vw, vh] = metrics.viewBox.split(/\s+/).map(Number);
+  const directRects = Array.from(svgEl.children).filter(el => el.tagName?.toLowerCase() === "rect");
+  directRects.forEach(rect => {
+    const width = rect.getAttribute("width");
+    const height = rect.getAttribute("height");
+    const x = parseFloat(rect.getAttribute("x") || vx || 0);
+    const y = parseFloat(rect.getAttribute("y") || vy || 0);
+    const w = width === "100%" ? vw : parseFloat(width || "0");
+    const h = height === "100%" ? vh : parseFloat(height || "0");
+    const fill = (rect.getAttribute("fill") || "").toLowerCase();
+    const style = (rect.getAttribute("style") || "").toLowerCase();
+    const looksWhite = fill === "#ffffff" || fill === "white" || style.includes("fill: #ffffff") || style.includes("fill:white");
+    const coversCanvas = Math.abs(x - vx) < 0.5 && Math.abs(y - vy) < 0.5 && Math.abs(w - vw) < 1 && Math.abs(h - vh) < 1;
+    if (coversCanvas && looksWhite && !rect.getAttribute("stroke")) rect.remove();
+  });
+}
+
+function measureSvgFitMetrics(svgText) {
+  if (typeof document === "undefined") return getSvgMetrics(svgText);
+  const metrics = getSvgMetrics(svgText);
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svgText, "image/svg+xml");
+  const svgEl = doc.documentElement;
+  if (!svgEl || svgEl.tagName?.toLowerCase() !== "svg") return metrics;
+
+  const probe = svgEl.cloneNode(true);
+  removeFullCanvasBackgrounds(probe, metrics);
+  Object.assign(probe.style, {
+    position: "fixed",
+    left: "-10000px",
+    top: "-10000px",
+    visibility: "hidden",
+    pointerEvents: "none",
+  });
+  document.body.appendChild(probe);
+
+  try {
+    const box = probe.getBBox();
+    if (!box || box.width <= 0 || box.height <= 0) return metrics;
+    const [vx, vy, vw, vh] = metrics.viewBox.split(/\s+/).map(Number);
+    const pad = Math.max(box.width, box.height) * 0.015;
+    const x = Math.max(vx, box.x - pad);
+    const y = Math.max(vy, box.y - pad);
+    const right = Math.min(vx + vw, box.x + box.width + pad);
+    const bottom = Math.min(vy + vh, box.y + box.height + pad);
+    const width = Math.max(1, right - x);
+    const height = Math.max(1, bottom - y);
+    const canvasArea = Math.max(1, vw * vh);
+    const contentArea = width * height;
+    if (contentArea > canvasArea * 0.92) return metrics;
+    return {
+      viewBox: `${roundMetric(x)} ${roundMetric(y)} ${roundMetric(width)} ${roundMetric(height)}`,
+      width,
+      height,
+    };
+  } catch {
+    return metrics;
+  } finally {
+    probe.remove();
+  }
+}
+
+function roundMetric(value) {
+  return Math.round(value * 100) / 100;
+}
+
 export default function Home() {
   const [projectName, setProjectName] = useState("Untitled Figure");
   const [panels,      setPanels]      = useState([]);
   const [activePanelId, setActivePanelId] = useState(null);
-  const [viewMode,    setViewMode]    = useState("panel"); // panel | layout
+  const [layoutSettings, setLayoutSettings] = useState(DEFAULT_LAYOUT);
+  const [paletteScope, setPaletteScope] = useState("selected"); // selected | global
   const [svgText,      setSvgText]      = useState(null);
   const [parsed,       setParsed]       = useState(null);
   const [patch,        setPatch]        = useState(null);
@@ -60,7 +187,7 @@ export default function Home() {
   const [activeTab,    setActiveTab]    = useState("colors"); // colors | text | export | themes
   const [selectedTextId, setSelectedTextId] = useState(null);
   const [zoomLevel,    setZoomLevel]    = useState(1);
-  const [showOriginal, setShowOriginal] = useState(false);
+  const [visualTextSize, setVisualTextSize] = useState(10);
   const fileInputRef = useRef();
   const previewRef = useRef();
 
@@ -74,23 +201,45 @@ export default function Home() {
 
   const { colorMap, controls, textEdits, globalFont, globalFontSize, gradientEdits, canvasPadding, canvasPaddingColor } = editable;
   const hasPanels = panels.length > 0;
-  const composedSvg = useMemo(() => {
-    const syncedPanels = panels.map(panel => (
-      panel.id === activePanelId
-        ? { ...panel, previewSvg: previewSvg || panel.previewSvg, svgText: svgText || panel.svgText }
-        : panel
-    ));
-    return composePanelSvg(syncedPanels);
-  }, [activePanelId, panels, previewSvg, svgText]);
+  const activePanelIndex = panels.findIndex(panel => panel.id === activePanelId);
+  const activePanel = activePanelIndex >= 0 ? panels[activePanelIndex] : null;
+  const layoutOptions = useMemo(() => ({
+    layoutMode: layoutSettings.mode,
+    alignMode: layoutSettings.alignMode,
+    columns: layoutSettings.columns,
+    gap: layoutSettings.gap,
+    padding: layoutSettings.padding,
+    cellWidth: layoutSettings.cellWidth,
+    cellHeight: layoutSettings.cellHeight,
+    labelSettings: {
+      format: layoutSettings.labelFormat,
+      position: layoutSettings.labelPosition,
+      distance: layoutSettings.labelDistance,
+      fontSize: layoutSettings.labelFontSize,
+    },
+  }), [layoutSettings]);
 
-  const displaySvg = viewMode === "layout" && composedSvg
-    ? composedSvg
-    : showOriginal
-      ? (parsed?.svgText || "")
-      : (previewSvg || "");
+  const syncedPanels = useMemo(() => panels.map(panel => (
+    panel.id === activePanelId
+      ? { ...panel, previewSvg: previewSvg || panel.previewSvg, svgText: svgText || panel.svgText }
+      : panel
+  )), [activePanelId, panels, previewSvg, svgText]);
 
-  const exportSvg = viewMode === "layout" && composedSvg ? composedSvg : previewSvg;
-  const exportName = viewMode === "layout" ? `${projectName}.svg` : fileName;
+  const layoutMeta = useMemo(() => getPanelLayoutCells(syncedPanels, layoutOptions), [layoutOptions, syncedPanels]);
+
+  const exportSvg = useMemo(() => {
+    return composePanelSvg(syncedPanels, layoutOptions);
+  }, [layoutOptions, syncedPanels]);
+
+  const canvasSvg = useMemo(() => {
+    return composePanelSvg(syncedPanels, {
+      ...layoutOptions,
+      selectedPanelId: paletteScope === "selected" ? activePanelId : null,
+      showSelection: paletteScope === "selected",
+    });
+  }, [activePanelId, layoutOptions, paletteScope, syncedPanels]);
+
+  const exportName = `${projectName || "figure"}.svg`;
 
   const syncEditorFromPanel = useCallback((panel) => {
     setActivePanelId(panel.id);
@@ -102,6 +251,14 @@ export default function Home() {
     setSelectedTextId(null);
     resetHistory(panel.editable || INITIAL_EDITABLE);
   }, [resetHistory]);
+
+  const updateLayoutSetting = useCallback((key, value) => {
+    setLayoutSettings(prev => ({ ...prev, [key]: value }));
+  }, []);
+
+  const updatePanel = useCallback((id, patchData) => {
+    setPanels(prev => prev.map(panel => panel.id === id ? { ...panel, ...patchData } : panel));
+  }, []);
 
   // ── Keyboard shortcuts (Cmd+Z / Cmd+Shift+Z) ─────────────────────────────
   useEffect(() => {
@@ -129,42 +286,46 @@ export default function Home() {
     };
     container.addEventListener('wheel', handler, { passive: false });
     return () => container.removeEventListener('wheel', handler);
-  }, [parsed]);
+  }, [hasPanels]);
 
   // ── Load file ───────────────────────────────────────────────────────────────
-  const loadFile = useCallback(async (file) => {
-    if (!file || !file.name.endsWith(".svg")) {
-      alert("Please upload an SVG file.");
+  const loadFiles = useCallback(async (files) => {
+    const svgFiles = Array.from(files || []).filter(file => file?.name?.endsWith(".svg"));
+    if (!svgFiles.length) {
+      alert("Please upload SVG files.");
       return;
     }
-    setFileName(file.name);
+
     setLoading(true);
     try {
-      const text = await file.text();
-      const result = parseSVG(text);
-      const p = await loadPatch(result?.chartType || "unknown");
-      const initEditable = buildInitialEditable(result, p);
-      const panel = {
-        id: createPanelId(),
-        label: labelForIndex(panels.length),
-        fileName: file.name,
-        svgText: text,
-        parsed: result,
-        patch: p,
-        previewSvg: result.svgText,
-        editable: initEditable,
-      };
+      const importedPanels = [];
+      for (const file of svgFiles) {
+        const text = await file.text();
+        const result = parseSVG(text);
+        const p = await loadPatch(result?.chartType || "unknown");
+        const initEditable = buildInitialEditable(result, p);
+        const fitMetrics = measureSvgFitMetrics(result.svgText);
+        importedPanels.push({
+          id: createPanelId(),
+          fileName: file.name,
+          svgText: text,
+          parsed: result,
+          patch: p,
+          fitMetrics,
+          previewSvg: result.svgText,
+          editable: initEditable,
+        });
+      }
 
-      setPanels(prev => [...prev, panel]);
-      syncEditorFromPanel(panel);
-      setViewMode("panel");
+      setPanels(prev => [...prev, ...importedPanels]);
+      syncEditorFromPanel(importedPanels[importedPanels.length - 1]);
     } catch (err) {
       console.error(err);
       alert("Error loading SVG: " + err.message);
     } finally {
       setLoading(false);
     }
-  }, [panels.length, syncEditorFromPanel]);
+  }, [syncEditorFromPanel]);
 
   useEffect(() => {
     if (!activePanelId || !parsed) return;
@@ -185,7 +346,8 @@ export default function Home() {
     setPreviewSvg(null);
     setFileName("");
     setSelectedTextId(null);
-    setViewMode("panel");
+    setLayoutSettings(DEFAULT_LAYOUT);
+    setPaletteScope("selected");
     resetHistory(INITIAL_EDITABLE);
   }, [resetHistory]);
 
@@ -254,9 +416,8 @@ export default function Home() {
   // ── Handlers ─────────────────────────────────────────────────────────────────
   const onDrop = useCallback(e => {
     e.preventDefault(); setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) loadFile(file);
-  }, [loadFile]);
+    if (e.dataTransfer.files?.length) loadFiles(e.dataTransfer.files);
+  }, [loadFiles]);
 
   const onColorChange = useCallback((old, nw) =>
     setEditable(prev => ({ ...prev, colorMap: { ...prev.colorMap, [old]: nw } })), [setEditable]);
@@ -333,58 +494,108 @@ export default function Home() {
     }));
   }, [setEditable]);
 
-  // ── Color palette presets ─────────────────────────────────────────────────
-  // ── Preview click-to-select text ────────────────────────────────────────────
-  const handlePreviewClick = useCallback((e) => {
-    if (!parsed?.textNodes?.length) return;
-    // Walk up from click target to find a <text> element
-    let el = e.target;
-    while (el && el.tagName !== 'text' && el.tagName !== 'TEXT') {
-      if (el === e.currentTarget) { setSelectedTextId(null); return; }
-      el = el.parentElement;
-    }
-    if (!el || (el.tagName !== 'text' && el.tagName !== 'TEXT')) { setSelectedTextId(null); return; }
+  const normalizeVisualTextSize = useCallback(() => {
+    const scaleByPanelId = new Map(layoutMeta.cells.map(cell => [cell.panel.id, cell.scale || 1]));
+    let nextActiveEditable = null;
+    let nextActivePreview = null;
 
-    // Get the text content from the clicked element
-    const clickedText = el.textContent.trim();
-    if (!clickedText) return;
+    const nextPanels = panels.map(panel => {
+      const scale = Math.max(0.01, scaleByPanelId.get(panel.id) || 1);
+      const normalizedFontSize = Math.round((visualTextSize / scale) * 100) / 100;
+      const nextTextEdits = { ...(panel.editable?.textEdits || {}) };
+      for (const node of (panel.parsed?.textNodes || [])) {
+        nextTextEdits[node.id] = {
+          ...(nextTextEdits[node.id] || {}),
+          newFontSize: normalizedFontSize,
+        };
+      }
+      const nextEditable = {
+        ...panel.editable,
+        textEdits: nextTextEdits,
+      };
+      const nextPanel = {
+        ...panel,
+        editable: nextEditable,
+        previewSvg: themedSvgFromPanel(panel, nextEditable),
+      };
 
-    // Find matching text node — try exact match first, then substring
-    let match = parsed.textNodes.find(n => n.content === clickedText);
-    if (!match) {
-      match = parsed.textNodes.find(n =>
-        clickedText.includes(n.content) || n.content.includes(clickedText)
-      );
+      if (panel.id === activePanelId) {
+        nextActiveEditable = nextEditable;
+        nextActivePreview = nextPanel.previewSvg;
+      }
+      return nextPanel;
+    });
+
+    setPanels(nextPanels);
+    if (nextActiveEditable) setEditable(nextActiveEditable);
+    if (nextActivePreview) setPreviewSvg(nextActivePreview);
+  }, [activePanelId, layoutMeta.cells, panels, setEditable, visualTextSize]);
+
+  // ── Canvas click-to-select panel/text ───────────────────────────────────────
+  const handleCanvasClick = useCallback((e) => {
+    const panelEl = e.target.closest?.("[data-panel-id]");
+    if (!panelEl) {
+      setPaletteScope("global");
+      setSelectedTextId(null);
+      return;
     }
+
+    const panelId = panelEl.getAttribute("data-panel-id");
+    if (panelId && panelId !== activePanelId) selectPanel(panelId);
+    setPaletteScope("selected");
+
+    const textEl = e.target.closest?.("text");
+    const textId = textEl?.getAttribute("data-panel-text-id");
+    if (!textId) {
+      setSelectedTextId(null);
+      return;
+    }
+
+    const panel = panels.find(item => item.id === panelId);
+    const match = panel?.parsed?.textNodes?.find(node => node.id === textId);
     if (match) {
       setSelectedTextId(match.id);
       setActiveTab("text");
     }
-  }, [parsed]);
+  }, [activePanelId, panels, selectPanel]);
 
   // Add hover cursor style for text elements in preview
   useEffect(() => {
     const container = previewRef.current;
-    if (!container || !parsed?.textNodes?.length) return;
+    if (!container) return;
     const svgEl = container.querySelector('svg');
     if (!svgEl) return;
-    const textEls = svgEl.querySelectorAll('text');
+    const textEls = svgEl.querySelectorAll('[data-panel-id], text');
     textEls.forEach(el => { el.style.cursor = 'pointer'; });
     return () => { textEls.forEach(el => { el.style.cursor = ''; }); };
-  }, [previewSvg, parsed]);
+  }, [canvasSvg]);
 
   const [expandedPresetCat, setExpandedPresetCat] = useState("Journals");
   const applyPreset = useCallback((preset) => {
+    if (paletteScope === "global") {
+      setPanels(prev => prev.map(panel => {
+        const nextEditable = {
+          ...panel.editable,
+          colorMap: buildPresetColorMap(panel.parsed?.colorGroups, preset),
+        };
+        const nextPanel = {
+          ...panel,
+          editable: nextEditable,
+          previewSvg: themedSvgFromPanel(panel, nextEditable),
+        };
+        if (panel.id === activePanelId) {
+          setEditable(nextEditable);
+          setPreviewSvg(nextPanel.previewSvg);
+        }
+        return nextPanel;
+      }));
+      return;
+    }
+
     setEditable(prev => {
-      const newMap = {};
-      let ci = 0;
-      Object.keys(prev.colorMap).forEach(k => {
-        if (NEUTRAL.has(k)) { newMap[k] = k; }              // keep neutral as-is
-        else { newMap[k] = preset.colors[ci++ % preset.colors.length]; }
-      });
-      return { ...prev, colorMap: newMap };
+      return { ...prev, colorMap: buildPresetColorMap(parsed?.colorGroups, preset) };
     });
-  }, [setEditable]);
+  }, [activePanelId, paletteScope, parsed, setEditable]);
 
   // ── Example SVG (built-in scatter plot) ──────────────────────────────────────
   const EXAMPLE_SVG = useMemo(() => `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
@@ -461,22 +672,22 @@ export default function Home() {
       const result = parseSVG(EXAMPLE_SVG);
       const p = await loadPatch(result?.chartType || "unknown");
       const initEditable = buildInitialEditable(result, p);
+      const fitMetrics = measureSvgFitMetrics(result.svgText);
       const panel = {
         id: createPanelId(),
-        label: labelForIndex(panels.length),
         fileName: "example_scatter.svg",
         svgText: EXAMPLE_SVG,
         parsed: result,
         patch: p,
+        fitMetrics,
         previewSvg: result.svgText,
         editable: initEditable,
       };
       setPanels(prev => [...prev, panel]);
       syncEditorFromPanel(panel);
-      setViewMode("panel");
     } catch(err) { console.error(err); }
     finally { setLoading(false); }
-  }, [EXAMPLE_SVG, panels.length, syncEditorFromPanel]);
+  }, [EXAMPLE_SVG, syncEditorFromPanel]);
 
   return (
     <>
@@ -516,8 +727,8 @@ export default function Home() {
                 onDrop={onDrop}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <input ref={fileInputRef} type="file" accept=".svg"
-                  style={{ display:"none" }} onChange={e => { loadFile(e.target.files[0]); e.target.value = ""; }} />
+                <input ref={fileInputRef} type="file" accept=".svg" multiple
+                  style={{ display:"none" }} onChange={e => { loadFiles(e.target.files); e.target.value = ""; }} />
                 {loading
                   ? <div style={S.uploadMsg}>⟳ Parsing SVG…</div>
                   : <>
@@ -554,8 +765,8 @@ export default function Home() {
                   </div>
                   <div style={S.fileName}>{fileName}</div>
 
-                  <input ref={fileInputRef} type="file" accept=".svg"
-                    style={{ display:"none" }} onChange={e => { loadFile(e.target.files[0]); e.target.value = ""; }} />
+                  <input ref={fileInputRef} type="file" accept=".svg" multiple
+                    style={{ display:"none" }} onChange={e => { loadFiles(e.target.files); e.target.value = ""; }} />
 
                   <div style={S.projectRow}>
                     <input
@@ -578,7 +789,9 @@ export default function Home() {
                         style={{ ...S.panelItem, ...(panel.id === activePanelId ? S.panelItemActive : {}) }}
                         onClick={() => selectPanel(panel.id)}
                       >
-                        <span style={S.panelLabel}>{panel.label || labelForIndex(index)}</span>
+                        <span style={S.panelLabel}>
+                          {resolvePanelLabel(panel, index, { format: layoutSettings.labelFormat }) || "—"}
+                        </span>
                         <span style={S.panelName}>{panel.fileName}</span>
                         <button
                           title="Move panel left"
@@ -607,27 +820,197 @@ export default function Home() {
                     ))}
                   </div>
 
-                  <div style={S.viewToggle}>
-                    <button style={{ ...S.viewToggleBtn, ...(viewMode === "panel" ? S.viewToggleBtnActive : {}) }}
-                      onClick={() => setViewMode("panel")}>
-                      Active
-                    </button>
-                    <button style={{ ...S.viewToggleBtn, ...(viewMode === "layout" ? S.viewToggleBtnActive : {}) }}
-                      onClick={() => setViewMode("layout")}>
-                      Layout
-                    </button>
+                  <div style={S.layoutControls}>
+                    <div style={S.sectionLabel}>LAYOUT</div>
+                    <label style={S.miniField}>
+                      <span style={S.rowLabel}>Mode</span>
+                      <select value={layoutSettings.mode}
+                        onChange={e => updateLayoutSetting("mode", e.target.value)}
+                        style={S.selectInput}>
+                        <option value="auto">Auto wrap</option>
+                        <option value="grid">Grid</option>
+                        <option value="row">Force row</option>
+                        <option value="column">Force column</option>
+                      </select>
+                    </label>
+                    <label style={{ ...S.miniField, marginTop:6, marginBottom:8 }}>
+                      <span style={S.rowLabel}>Row alignment</span>
+                      <select value={layoutSettings.alignMode}
+                        onChange={e => updateLayoutSetting("alignMode", e.target.value)}
+                        style={S.selectInput}>
+                        <option value="top">Top</option>
+                        <option value="center">Center</option>
+                        <option value="bottom">Bottom</option>
+                      </select>
+                    </label>
+                    <div style={S.controlGrid}>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Columns</span>
+                        <input type="number" min={1} max={6} value={layoutSettings.columns}
+                          onChange={e => updateLayoutSetting("columns", Math.max(1, Math.min(6, parseInt(e.target.value, 10) || 1)))}
+                          style={S.numInput} />
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Gap</span>
+                        <input type="number" min={0} max={120} value={layoutSettings.gap}
+                          onChange={e => updateLayoutSetting("gap", Math.max(0, parseInt(e.target.value, 10) || 0))}
+                          style={S.numInput} />
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Margin</span>
+                        <input type="number" min={0} max={160} value={layoutSettings.padding}
+                          onChange={e => updateLayoutSetting("padding", Math.max(0, parseInt(e.target.value, 10) || 0))}
+                          style={S.numInput} />
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Label size</span>
+                        <input type="number" min={8} max={48} value={layoutSettings.labelFontSize}
+                          onChange={e => updateLayoutSetting("labelFontSize", Math.max(8, parseInt(e.target.value, 10) || 8))}
+                          style={S.numInput} />
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Cell W</span>
+                        <input type="number" min={160} max={1200} value={layoutSettings.cellWidth}
+                          onChange={e => updateLayoutSetting("cellWidth", Math.max(160, parseInt(e.target.value, 10) || 160))}
+                          style={S.numInput} />
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Cell H</span>
+                        <input type="number" min={120} max={1000} value={layoutSettings.cellHeight}
+                          onChange={e => updateLayoutSetting("cellHeight", Math.max(120, parseInt(e.target.value, 10) || 120))}
+                          style={S.numInput} />
+                      </label>
+                    </div>
+                    <label style={S.miniField}>
+                      <span style={S.rowLabel}>Label format</span>
+                      <select value={layoutSettings.labelFormat}
+                        onChange={e => updateLayoutSetting("labelFormat", e.target.value)}
+                        style={S.selectInput}>
+                        <option value="letter-dot">A.</option>
+                        <option value="letter">A</option>
+                        <option value="number-dot">1.</option>
+                        <option value="number">1</option>
+                        <option value="hidden">Hide all</option>
+                      </select>
+                    </label>
+                    <div style={S.controlGrid}>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Label position</span>
+                        <select value={layoutSettings.labelPosition}
+                          onChange={e => updateLayoutSetting("labelPosition", e.target.value)}
+                          style={S.selectInput}>
+                          <option value="top">Above</option>
+                          <option value="left">Left</option>
+                          <option value="right">Right</option>
+                          <option value="bottom">Below</option>
+                        </select>
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Label distance</span>
+                        <input type="number" min={0} max={80} value={layoutSettings.labelDistance}
+                          onChange={e => updateLayoutSetting("labelDistance", Math.max(0, parseInt(e.target.value, 10) || 0))}
+                          style={S.numInput} />
+                      </label>
+                    </div>
+                    <div style={S.gridOptions}>
+                      <label style={S.checkboxRow}>
+                        <input type="checkbox" checked={layoutSettings.showGrid}
+                          onChange={e => updateLayoutSetting("showGrid", e.target.checked)} />
+                        <span>Show grid</span>
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Grid</span>
+                        <input type="number" min={10} max={80} value={layoutSettings.gridSize}
+                          onChange={e => updateLayoutSetting("gridSize", Math.max(10, parseInt(e.target.value, 10) || 10))}
+                          style={S.numInput} />
+                      </label>
+                    </div>
+                    {activePanel && (
+                      <div style={S.activeLabelBox}>
+                        <label style={S.checkboxRow}>
+                          <input type="checkbox" checked={Boolean(activePanel.labelHidden)}
+                            onChange={e => updatePanel(activePanel.id, { labelHidden: e.target.checked })} />
+                          <span>Hide active label</span>
+                        </label>
+                        <input
+                          value={activePanel.customLabel || ""}
+                          onChange={e => updatePanel(activePanel.id, { customLabel: e.target.value })}
+                          placeholder="Custom active label"
+                          style={S.projectInput}
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  {/* Tabs */}
+                </div>
+              </aside>
+
+              {/* ── CANVAS ── */}
+              <div className="preview-pane" style={S.previewPane} ref={previewRef}>
+                <div data-preview-frame="true" style={{ position:"relative", width:"100%", height:"100%" }}>
+                  <div style={S.canvasToolbar}>
+                    <span>{layoutMeta.totalWidth || 0} × {layoutMeta.totalHeight || 0}</span>
+                    <button onClick={() => setZoomLevel(prev => Math.max(0.25, +(prev - 0.1).toFixed(2)))} style={S.zoomFitBtn}>−</button>
+                    <span>{Math.round(zoomLevel * 100)}%</span>
+                    <button onClick={() => setZoomLevel(prev => Math.min(4, +(prev + 0.1).toFixed(2)))} style={S.zoomFitBtn}>+</button>
+                    <button onClick={() => setZoomLevel(1)} style={S.zoomFitBtn}>Fit</button>
+                  </div>
+
+                  <div data-preview="true"
+                    style={{ ...S.previewInner, transform: `scale(${zoomLevel})`, transformOrigin: "top left" }}
+                    onClick={handleCanvasClick}
+                    dangerouslySetInnerHTML={{ __html: canvasSvg }}
+                  />
+                  {layoutSettings.showGrid && (
+                    <div
+                      data-layout-grid="true"
+                      style={{
+                        ...S.gridOverlay,
+                        backgroundSize:`${layoutSettings.gridSize}px ${layoutSettings.gridSize}px`,
+                      }}
+                    />
+                  )}
+                  {selectedTextId && parsed?.textNodes?.length > 0 && paletteScope === "selected" && (
+                    <PreviewOverlay
+                      previewRef={previewRef}
+                      textNodes={parsed.textNodes}
+                      textEdits={textEdits}
+                      selectedTextId={selectedTextId}
+                      selectedPanelId={activePanelId}
+                      onTextEditMulti={onTextEditMulti}
+                      previewSvg={canvasSvg}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* ── INSPECTOR ── */}
+              <aside className="editor-inspector" style={S.inspector}>
+                <div style={S.sideTop}>
+                  <div style={S.sectionLabel}>INSPECTOR SCOPE</div>
+                  <div style={S.scopeToggle}>
+                    <button style={{ ...S.scopeBtn, ...(paletteScope === "global" ? S.scopeBtnActive : {}) }}
+                      onClick={() => { setPaletteScope("global"); setSelectedTextId(null); }}>
+                      Global
+                    </button>
+                    <button style={{ ...S.scopeBtn, ...(paletteScope === "selected" ? S.scopeBtnActive : {}) }}
+                      onClick={() => setPaletteScope("selected")}>
+                      Selected panel
+                    </button>
+                  </div>
+                  <div style={S.scopeHint}>
+                    {paletteScope === "selected" && activePanel
+                      ? `Editing ${resolvePanelLabel(activePanel, activePanelIndex, { format: layoutSettings.labelFormat }) || activePanel.fileName}`
+                      : "Editing all panels where the control supports global scope"}
+                  </div>
                   <div style={S.tabs}>
-                    {[["colors","🎨 Colors"],["text","✏️ Text"],["themes","💾 Themes"],["export","↓ Export"]].map(([id, label]) => (
+                    {[["colors","Colors"],["text","Text"],["themes","Themes"],["export","Export"]].map(([id, label]) => (
                       <button key={id} style={{...S.tab, ...(activeTab===id ? S.tabActive : {})}}
                         onClick={() => setActiveTab(id)}>{label}</button>
                     ))}
                   </div>
                 </div>
 
-                {/* ── COLORS TAB ── */}
                 {activeTab === "colors" && (
                   <>
                     <div style={S.sideSection}>
@@ -677,29 +1060,47 @@ export default function Home() {
                   </>
                 )}
 
-                {/* ── TEXT TAB ── */}
                 {activeTab === "text" && (
-                  <TextEditor
-                    textNodes={parsed.textNodes}
-                    gradientStops={parsed.gradientStops}
-                    textEdits={textEdits}
-                    globalFont={globalFont}
-                    globalFontSize={globalFontSize}
-                    selectedTextId={selectedTextId}
-                    canvasPadding={canvasPadding}
-                    canvasPaddingColor={canvasPaddingColor}
-                    onTextEdit={onTextEdit}
-                    onBatchTextEdit={onBatchTextEdit}
-                    onGlobalFont={onGlobalFont}
-                    onGlobalFontSize={onGlobalFontSize}
-                    onGradientChange={onGradientChange}
-                    onSelectText={setSelectedTextId}
-                    onCanvasPadding={onCanvasPadding}
-                    onCanvasPaddingColor={onCanvasPaddingColor}
-                  />
+                  <>
+                    <div style={S.sideSection}>
+                      <div style={S.sectionLabel}>VISUAL TEXT NORMALIZE</div>
+                      <div style={S.visualTextRow}>
+                        <label style={S.miniField}>
+                          <span style={S.rowLabel}>Final visual size</span>
+                          <input type="number" min={4} max={36} step={0.5}
+                            value={visualTextSize}
+                            onChange={e => setVisualTextSize(Math.max(4, parseFloat(e.target.value) || 4))}
+                            style={S.numInput} />
+                        </label>
+                        <button onClick={normalizeVisualTextSize} style={S.applyBtn}>
+                          Apply all
+                        </button>
+                      </div>
+                      <div style={S.scopeHint}>
+                        Uses each panel scale in the current layout, so text stays editable while matching final visual size.
+                      </div>
+                    </div>
+                    <TextEditor
+                      textNodes={parsed.textNodes}
+                      gradientStops={parsed.gradientStops}
+                      textEdits={textEdits}
+                      globalFont={globalFont}
+                      globalFontSize={globalFontSize}
+                      selectedTextId={selectedTextId}
+                      canvasPadding={canvasPadding}
+                      canvasPaddingColor={canvasPaddingColor}
+                      onTextEdit={onTextEdit}
+                      onBatchTextEdit={onBatchTextEdit}
+                      onGlobalFont={onGlobalFont}
+                      onGlobalFontSize={onGlobalFontSize}
+                      onGradientChange={onGradientChange}
+                      onSelectText={setSelectedTextId}
+                      onCanvasPadding={onCanvasPadding}
+                      onCanvasPaddingColor={onCanvasPaddingColor}
+                    />
+                  </>
                 )}
 
-                {/* ── THEMES TAB ── */}
                 {activeTab === "themes" && (
                   <ThemeManager
                     editable={editable}
@@ -708,54 +1109,12 @@ export default function Home() {
                   />
                 )}
 
-                {/* ── EXPORT TAB ── */}
                 {activeTab === "export" && (
                   <div style={S.sideSection}>
                     <ExportBar svgText={exportSvg} fileName={exportName} />
                   </div>
                 )}
               </aside>
-
-              {/* ── PREVIEW ── */}
-              <div className="preview-pane" style={S.previewPane} ref={previewRef}>
-                <div style={{ position:"relative", width:"100%", height:"100%" }}>
-                  {/* Compare button */}
-                  {viewMode === "panel" && (
-                    <button
-                      onMouseDown={() => setShowOriginal(true)}
-                      onMouseUp={() => setShowOriginal(false)}
-                      onMouseLeave={() => setShowOriginal(false)}
-                      style={S.compareBtn}
-                    >
-                      {showOriginal ? "Original" : "Compare"}
-                    </button>
-                  )}
-
-                  {/* Zoom indicator */}
-                  <div style={S.zoomIndicator}>
-                    <span>{Math.round(zoomLevel * 100)}%</span>
-                    {zoomLevel !== 1 && (
-                      <button onClick={() => setZoomLevel(1)} style={S.zoomFitBtn}>Fit</button>
-                    )}
-                  </div>
-
-                  <div data-preview="true"
-                    style={{ ...S.previewInner, transform: `scale(${zoomLevel})`, transformOrigin: "center" }}
-                    onClick={viewMode === "panel" ? handlePreviewClick : undefined}
-                    dangerouslySetInnerHTML={{ __html: displaySvg }}
-                  />
-                  {viewMode === "panel" && selectedTextId && parsed?.textNodes?.length > 0 && !showOriginal && (
-                    <PreviewOverlay
-                      previewRef={previewRef}
-                      textNodes={parsed.textNodes}
-                      textEdits={textEdits}
-                      selectedTextId={selectedTextId}
-                      onTextEditMulti={onTextEditMulti}
-                      previewSvg={previewSvg}
-                    />
-                  )}
-                </div>
-              </div>
             </div>
           )}
         </main>
@@ -777,12 +1136,12 @@ const DISPLAY = "'Syne', sans-serif";
 const S = {
   root:        { minHeight:"100vh", background:BG, color:TEXT, fontFamily:MONO, display:"flex", flexDirection:"column" },
   header:      { borderBottom:`1px solid ${BORDER}`, background:`linear-gradient(135deg,#0E0E12,#16161D)`, padding:"16px 28px" },
-  headerInner: { maxWidth:1400, margin:"0 auto", display:"flex", alignItems:"center", gap:20 },
+  headerInner: { maxWidth:1680, margin:"0 auto", display:"flex", alignItems:"center", gap:20 },
   logo:        { display:"flex", alignItems:"center", gap:10 },
   logoMark:    { fontSize:22, color:ACCENT },
   logoText:    { fontFamily:DISPLAY, fontSize:20, fontWeight:800, letterSpacing:"-0.03em", color:TEXT },
   headerSub:   { fontSize:11, color:MUTED, marginLeft:"auto" },
-  main:        { flex:1, padding:"20px 28px", maxWidth:1400, margin:"0 auto", width:"100%" },
+  main:        { flex:1, padding:"20px 28px", maxWidth:1680, margin:"0 auto", width:"100%" },
 
   undoBtn:     { fontSize:16, background:"none", border:`1px solid ${BORDER}`, color:TEXT,
                  borderRadius:6, padding:"2px 8px", cursor:"pointer", fontFamily:MONO, lineHeight:1 },
@@ -799,8 +1158,9 @@ const S = {
   badge:       { padding:"3px 11px", borderRadius:20, background:"#1e1e2a", border:`1px solid ${BORDER}`, fontSize:11, color:MUTED },
   exampleBtn:  { padding:"10px 28px", borderRadius:12, background:`${ACCENT}18`, border:`1.5px solid ${ACCENT}55`, color:ACCENT, fontSize:13, fontFamily:MONO, cursor:"pointer", transition:"all 0.2s", letterSpacing:"0.02em" },
 
-  editorLayout: { display:"grid", gridTemplateColumns:"300px 1fr", gap:20, alignItems:"start", height:"calc(100vh - 110px)" },
-  sidebar:      { background:SURFACE, borderRadius:14, border:`1px solid ${BORDER}`, overflowY:"auto", height:"100%", display:"flex", flexDirection:"column" },
+  editorLayout: { display:"grid", gridTemplateColumns:"minmax(236px,292px) minmax(320px,1fr) minmax(276px,336px)", gap:16, alignItems:"start", height:"calc(100vh - 110px)" },
+  sidebar:      { background:SURFACE, borderRadius:8, border:`1px solid ${BORDER}`, overflowY:"auto", height:"100%", display:"flex", flexDirection:"column" },
+  inspector:    { background:SURFACE, borderRadius:8, border:`1px solid ${BORDER}`, overflowY:"auto", height:"100%", display:"flex", flexDirection:"column" },
   sideTop:      { padding:"14px 16px", borderBottom:`1px solid ${BORDER}` },
   sideSection:  { padding:"14px 16px", borderBottom:`1px solid ${BORDER}` },
   sectionTitle: { display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:5 },
@@ -826,6 +1186,25 @@ const S = {
   viewToggleBtn:{ padding:"6px 0", borderRadius:7, border:`1px solid ${BORDER}`, background:"none",
                   color:MUTED, fontFamily:MONO, fontSize:10, cursor:"pointer" },
   viewToggleBtnActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
+  layoutControls: { borderTop:`1px solid ${BORDER}`, paddingTop:10 },
+  controlGrid:  { display:"grid", gridTemplateColumns:"1fr 1fr", gap:6, marginBottom:8 },
+  miniField:    { display:"flex", flexDirection:"column", gap:4, minWidth:0 },
+  rowLabel:     { fontSize:9, color:MUTED },
+  numInput:     { width:"100%", minWidth:0, padding:"5px 6px", borderRadius:6, border:`1px solid ${BORDER}`,
+                  background:"#101018", color:TEXT, fontFamily:MONO, fontSize:10 },
+  selectInput:  { width:"100%", padding:"6px 7px", borderRadius:6, border:`1px solid ${BORDER}`,
+                  background:"#101018", color:TEXT, fontFamily:MONO, fontSize:10 },
+  activeLabelBox: { display:"flex", flexDirection:"column", gap:6, marginTop:8 },
+  checkboxRow:  { display:"flex", alignItems:"center", gap:6, color:MUTED, fontSize:10 },
+  gridOptions:  { display:"grid", gridTemplateColumns:"1fr 74px", gap:8, alignItems:"end", marginTop:8 },
+  visualTextRow:{ display:"grid", gridTemplateColumns:"1fr 92px", gap:8, alignItems:"end", marginBottom:8 },
+  applyBtn:     { height:30, padding:"0 10px", borderRadius:6, border:`1px solid ${ACCENT}55`,
+                  background:`${ACCENT}18`, color:ACCENT, fontFamily:MONO, fontSize:10, cursor:"pointer" },
+  scopeToggle:  { display:"grid", gridTemplateColumns:"1fr 1fr", gap:4, marginBottom:10 },
+  scopeBtn:     { padding:"6px 0", borderRadius:7, border:`1px solid ${BORDER}`, background:"none",
+                  color:MUTED, fontFamily:MONO, fontSize:10, cursor:"pointer" },
+  scopeBtnActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
+  scopeHint:    { minHeight:28, fontSize:10, color:MUTED, lineHeight:1.4, marginBottom:8 },
 
   tabs:        { display:"flex", gap:4, marginTop:8 },
   tab:         { flex:1, padding:"6px 0", background:"none", border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, fontSize:10, cursor:"pointer", fontFamily:MONO, transition:"all 0.15s" },
@@ -837,8 +1216,10 @@ const S = {
   presetSwatch:  { width:13, height:13, borderRadius:3 },
   presetLabel:   { fontSize:11, color:MUTED, fontFamily:MONO },
 
-  previewPane:  { background:SURFACE, borderRadius:14, border:`1px solid ${BORDER}`, height:"calc(100vh - 110px)", display:"flex", alignItems:"center", justifyContent:"center", overflow:"auto", padding:20, position:"relative" },
-  previewInner: { width:"100%", height:"100%", transition:"transform 0.15s ease" },
+  previewPane:  { background:"#101018", borderRadius:8, border:`1px solid ${BORDER}`, height:"calc(100vh - 110px)", overflow:"auto", padding:28, position:"relative" },
+  previewInner: { display:"inline-block", minWidth:1, minHeight:1, transition:"transform 0.15s ease", boxShadow:"0 18px 70px rgba(0,0,0,0.32)" },
+  gridOverlay:  { position:"absolute", inset:0, pointerEvents:"none", zIndex:6,
+                  backgroundImage:"linear-gradient(rgba(108,99,255,0.24) 1px, transparent 1px), linear-gradient(90deg, rgba(108,99,255,0.24) 1px, transparent 1px)" },
 
   compareBtn: {
     position:"absolute", top:10, left:10, zIndex:10,
@@ -857,5 +1238,12 @@ const S = {
     fontSize:9, padding:"2px 6px", borderRadius:4, cursor:"pointer",
     fontFamily:MONO, border:`1px solid ${BORDER}`, background:"none",
     color:ACCENT,
+  },
+  canvasToolbar: {
+    position:"sticky", top:0, left:0, zIndex:12, width:"max-content",
+    display:"flex", alignItems:"center", gap:6, marginBottom:12,
+    fontSize:10, color:MUTED, fontFamily:MONO,
+    background:`${SURFACE}ee`, padding:"5px 8px", borderRadius:6,
+    border:`1px solid ${BORDER}`,
   },
 };
