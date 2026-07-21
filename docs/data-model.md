@@ -9,6 +9,7 @@ type FigureProject = {
   id: string;
   name: string;
   version: number;
+  locale: "en" | "zh";
   panels: FigurePanel[];
   globalTheme: FigureTheme;
   layout: FigureLayout;
@@ -57,7 +58,7 @@ type PanelFrame = {
 type PanelLabel = {
   enabled: boolean;
   text: string;
-  format: "letter-dot" | "letter" | "number" | "custom";
+  format: "letter-dot" | "letter" | "number-dot" | "number" | "custom";
   position: "top-left" | "left" | "right" | "top" | "bottom";
   dx: number;
   dy: number;
@@ -109,8 +110,10 @@ type FigureLayout = {
 ```ts
 type ExportSettings = {
   primaryFormat: "svg";
-  pngScale: 1 | 2 | 3 | 4;
+  enabledFormats: Array<"svg" | "png" | "project-json" | "pdf">;
+  pngScale: 1 | 2 | 3 | 4; // default: 3
   includeEditablePanelGroups: boolean;
+  preserveTextAsText: boolean;
   includeMetadata: boolean;
 };
 ```

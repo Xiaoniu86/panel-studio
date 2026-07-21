@@ -34,7 +34,22 @@ Each iteration should have:
 - Work locally by default.
 - Use a branch per meaningful feature once the repo has a remote.
 - Commit foundation and completed iterations with clear messages.
+- Do not auto-commit every small change.
+- Prefer committing after user confirmation or at a clearly reviewable milestone.
 - Do not rely on chat history as the only record of a decision.
+
+## Product Preferences
+
+- Product name: `Panel Studio`.
+- Release target: new public GitHub repository when ready.
+- UI language: English first, with Chinese toggle.
+- Visual direction: professional scientific interface, restrained, with purple accents.
+- MVP input: SVG only.
+- MVP exports: combined SVG, high-resolution PNG, and project JSON.
+- PNG export: default 3x; expose 1x/2x/3x/4x options.
+- PDF export: important, but after SVG/PNG/project JSON are stable.
+- Text export: keep text as editable/searchable SVG text whenever possible.
+- Iteration style: balance speed and stability; core functions need tests.
 
 ## Done Definition
 

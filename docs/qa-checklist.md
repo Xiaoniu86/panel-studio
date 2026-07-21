@@ -26,9 +26,11 @@ Use SVG files in `fixtures/svg/`.
 - Change one detected color manually.
 - Change global font.
 - Change global font size.
+- Confirm text remains SVG text after export whenever the source uses `<text>`.
 - Add canvas padding.
 - Export SVG.
-- Export PNG at 2x.
+- Export PNG at the default 3x.
+- Confirm 1x/2x/3x/4x PNG options remain available once implemented.
 
 ## Multi-Panel Checks
 
@@ -37,10 +39,18 @@ These apply after the fused MVP exists.
 - Upload at least three SVGs.
 - Confirm each upload becomes a panel.
 - Confirm panel selection changes inspector state.
+- Delete one panel and confirm the canvas updates.
+- Reorder panels and confirm labels update predictably.
 - Apply shared theme across all panels.
+- Apply a selected-panel theme override.
+- Edit one text node in a selected panel.
 - Auto-layout panels in a grid.
 - Export combined master SVG.
+- Export high-resolution PNG.
+- Confirm high-resolution PNG defaults to 3x.
+- Export project JSON and import it again.
 - Reopen exported SVG in the browser and confirm panels remain visible.
+- Inspect exported SVG and confirm text elements are not rasterized by default.
 
 ## Responsive Checks
 
@@ -55,3 +65,5 @@ These apply after the fused MVP exists.
 - Buttons have clear labels or titles.
 - Keyboard shortcuts do not conflict with text input unexpectedly.
 - Error states explain what failed and what the user can try next.
+- English UI is the default.
+- Chinese UI toggle is available once localization is implemented.

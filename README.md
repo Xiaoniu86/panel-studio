@@ -1,6 +1,8 @@
-# Scientific Figure Studio
+# Panel Studio
 
 This repository is the fused-product workspace for combining the existing SVG Themer workflow with multi-panel scientific figure assembly.
+
+Panel Studio is planned as a public, free, English-first scientific figure tool with a Chinese language toggle. The MVP focuses on SVG input, multi-panel assembly, single-panel and multi-panel theming, editable SVG text preservation, high-resolution PNG export, and project JSON save/import.
 
 Start here before changing product behavior:
 
@@ -12,7 +14,7 @@ Start here before changing product behavior:
 - `docs/collaboration.md` defines the human + Codex iteration protocol.
 - `docs/data-model.md` drafts the project and panel data model.
 
-Current codebase status: seeded from the previous `svgtheme` app. The first product goal is a multi-panel MVP that preserves editable master SVG export.
+Current codebase status: seeded from the previous `svgtheme` app. The first product goal is a fused MVP that balances panel assembly and SVG theming while preserving editable master SVG export.
 
 ---
 
