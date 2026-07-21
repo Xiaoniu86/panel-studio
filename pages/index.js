@@ -40,6 +40,10 @@ const DEFAULT_LAYOUT = {
   labelFontSize: 20,
   showGrid: false,
   gridSize: 20,
+  snapToGrid: true,
+  lockAspectRatio: true,
+  canvasWidth: 1000,
+  canvasHeight: 700,
 };
 
 function buildInitialEditable(parsed, patch) {
@@ -188,8 +192,11 @@ export default function Home() {
   const [selectedTextId, setSelectedTextId] = useState(null);
   const [zoomLevel,    setZoomLevel]    = useState(1);
   const [visualTextSize, setVisualTextSize] = useState(10);
+  const [snapGuides, setSnapGuides] = useState([]);
   const fileInputRef = useRef();
   const previewRef = useRef();
+  const panelDragRef = useRef(null);
+  const suppressCanvasClickRef = useRef(false);
 
   // ── Undo/redo managed editable state ──────────────────────────────────────
   const {
@@ -211,13 +218,16 @@ export default function Home() {
     padding: layoutSettings.padding,
     cellWidth: layoutSettings.cellWidth,
     cellHeight: layoutSettings.cellHeight,
+    canvasWidth: layoutSettings.canvasWidth,
+    canvasHeight: layoutSettings.canvasHeight,
+    manualFrames: Object.fromEntries(panels.map(panel => [panel.id, panel.manualFrame]).filter(([, frame]) => frame)),
     labelSettings: {
       format: layoutSettings.labelFormat,
       position: layoutSettings.labelPosition,
       distance: layoutSettings.labelDistance,
       fontSize: layoutSettings.labelFontSize,
     },
-  }), [layoutSettings]);
+  }), [layoutSettings, panels]);
 
   const syncedPanels = useMemo(() => panels.map(panel => (
     panel.id === activePanelId
@@ -260,6 +270,59 @@ export default function Home() {
     setPanels(prev => prev.map(panel => panel.id === id ? { ...panel, ...patchData } : panel));
   }, []);
 
+  const updateManualFrame = useCallback((id, patchData) => {
+    setPanels(prev => prev.map(panel => {
+      if (panel.id !== id) return panel;
+      return {
+        ...panel,
+        manualFrame: {
+          x: panel.manualFrame?.x ?? layoutSettings.padding,
+          y: panel.manualFrame?.y ?? layoutSettings.padding,
+          width: panel.manualFrame?.width ?? layoutSettings.cellWidth,
+          height: panel.manualFrame?.height ?? layoutSettings.cellHeight,
+          ...patchData,
+        },
+      };
+    }));
+  }, [layoutSettings.cellHeight, layoutSettings.cellWidth, layoutSettings.padding]);
+
+  const freezeAutoLayoutToManual = useCallback(() => {
+    const autoMode = layoutSettings.mode === "manual" ? "grid" : layoutSettings.mode;
+    const autoLayout = getPanelLayoutCells(syncedPanels, {
+      ...layoutOptions,
+      layoutMode: autoMode,
+      manualFrames: {},
+    });
+    const framesById = new Map(autoLayout.cells.map(cell => [
+      cell.panel.id,
+      {
+        x: Math.round(cell.x),
+        y: Math.round(cell.y),
+        width: Math.round(cell.frameWidth || autoLayout.cellWidth || layoutSettings.cellWidth),
+        height: Math.round(cell.frameHeight || autoLayout.cellHeight || layoutSettings.cellHeight),
+      },
+    ]));
+
+    setPanels(prev => prev.map(panel => ({
+      ...panel,
+      manualFrame: framesById.get(panel.id) || panel.manualFrame,
+    })));
+    setLayoutSettings(prev => ({
+      ...prev,
+      mode: "manual",
+      canvasWidth: Math.max(prev.canvasWidth, Math.ceil(autoLayout.totalWidth)),
+      canvasHeight: Math.max(prev.canvasHeight, Math.ceil(autoLayout.totalHeight)),
+    }));
+  }, [layoutOptions, layoutSettings.cellHeight, layoutSettings.cellWidth, layoutSettings.mode, syncedPanels]);
+
+  const changeLayoutMode = useCallback((mode) => {
+    if (mode === "manual") {
+      freezeAutoLayoutToManual();
+      return;
+    }
+    setLayoutSettings(prev => ({ ...prev, mode }));
+  }, [freezeAutoLayoutToManual]);
+
   // ── Keyboard shortcuts (Cmd+Z / Cmd+Shift+Z) ─────────────────────────────
   useEffect(() => {
     const handler = (e) => {
@@ -271,6 +334,34 @@ export default function Home() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [undo, redo]);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (layoutSettings.mode !== "manual" || !activePanel) return;
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      const target = e.target;
+      if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      e.preventDefault();
+
+      const cell = layoutMeta.cells.find(item => item.panel.id === activePanel.id);
+      const frame = activePanel.manualFrame || {
+        x: cell?.x || layoutSettings.padding,
+        y: cell?.y || layoutSettings.padding,
+        width: cell?.frameWidth || layoutSettings.cellWidth,
+        height: cell?.frameHeight || layoutSettings.cellHeight,
+      };
+      const step = e.shiftKey ? (layoutSettings.snapToGrid ? Math.max(1, layoutSettings.gridSize || 1) : 10) : 1;
+      const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+      const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+      updateManualFrame(activePanel.id, {
+        x: Math.max(0, Math.round(frame.x + dx)),
+        y: Math.max(0, Math.round(frame.y + dy)),
+      });
+      setSnapGuides([]);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [activePanel, layoutMeta.cells, layoutSettings.cellHeight, layoutSettings.cellWidth, layoutSettings.gridSize, layoutSettings.mode, layoutSettings.padding, layoutSettings.snapToGrid, updateManualFrame]);
 
   // ── Preview zoom (Ctrl/Cmd + scroll) ────────────────────────────────────────
   useEffect(() => {
@@ -531,8 +622,235 @@ export default function Home() {
     if (nextActivePreview) setPreviewSvg(nextActivePreview);
   }, [activePanelId, layoutMeta.cells, panels, setEditable, visualTextSize]);
 
+  const snapValue = useCallback((value) => {
+    if (!layoutSettings.snapToGrid) return Math.round(value);
+    const grid = Math.max(1, layoutSettings.gridSize || 1);
+    return Math.round(value / grid) * grid;
+  }, [layoutSettings.gridSize, layoutSettings.snapToGrid]);
+
+  const getAspectLockedFrame = useCallback((frame, dx, dy) => {
+    const minWidth = 40;
+    const minHeight = 40;
+    if (!layoutSettings.lockAspectRatio) {
+      return {
+        ...frame,
+        width: Math.max(minWidth, snapValue(frame.width + dx)),
+        height: Math.max(minHeight, snapValue(frame.height + dy)),
+      };
+    }
+    const scaleFromWidth = (frame.width + dx) / frame.width;
+    const scaleFromHeight = (frame.height + dy) / frame.height;
+    const widthChange = Math.abs(scaleFromWidth - 1);
+    const heightChange = Math.abs(scaleFromHeight - 1);
+    const rawScale = widthChange >= heightChange ? scaleFromWidth : scaleFromHeight;
+    const minScale = Math.max(minWidth / frame.width, minHeight / frame.height);
+    const scale = Math.max(minScale, rawScale);
+    const width = snapValue(frame.width * scale);
+    const lockedScale = Math.max(minScale, width / frame.width);
+    return {
+      ...frame,
+      width: Math.max(minWidth, Math.round(frame.width * lockedScale)),
+      height: Math.max(minHeight, Math.round(frame.height * lockedScale)),
+    };
+  }, [layoutSettings.lockAspectRatio, snapValue]);
+
+  const snapToPanelGuides = useCallback((panelId, frame, nextFrame, mode) => {
+    if (!layoutSettings.snapToGrid) return { frame: nextFrame, guides: [] };
+    const threshold = Math.max(10, Math.min(18, (layoutSettings.gridSize || 20) * 0.75));
+    const otherCells = layoutMeta.cells.filter(cell => cell.panel.id !== panelId);
+    const verticalGuides = [];
+    const horizontalGuides = [];
+    otherCells.forEach(cell => {
+      const w = cell.frameWidth || layoutSettings.cellWidth;
+      const h = cell.frameHeight || layoutSettings.cellHeight;
+      verticalGuides.push(cell.x, cell.x + w / 2, cell.x + w);
+      horizontalGuides.push(cell.y, cell.y + h / 2, cell.y + h);
+    });
+
+    const snapAxis = (candidates, guides) => {
+      let best = null;
+      candidates.forEach(candidate => {
+        guides.forEach(guide => {
+          const delta = guide - candidate.value;
+          if (Math.abs(delta) <= threshold && (!best || Math.abs(delta) < Math.abs(best.delta))) {
+            best = { delta, guide };
+          }
+        });
+      });
+      return best || { delta: 0, guide: null };
+    };
+
+    if (mode === "resize") {
+      const currentRight = nextFrame.x + nextFrame.width;
+      const currentBottom = nextFrame.y + nextFrame.height;
+      const candidates = [];
+      verticalGuides.forEach(guide => {
+        const delta = guide - currentRight;
+        if (Math.abs(delta) <= threshold) {
+          if (layoutSettings.lockAspectRatio) {
+            const scale = (guide - frame.x) / frame.width;
+            if (scale > 0) candidates.push({ scale, guide, axis: "vertical", distance: Math.abs(delta) });
+          } else {
+            candidates.push({ width: guide - frame.x, guide, axis: "vertical", distance: Math.abs(delta) });
+          }
+        }
+      });
+      horizontalGuides.forEach(guide => {
+        const delta = guide - currentBottom;
+        if (Math.abs(delta) <= threshold) {
+          if (layoutSettings.lockAspectRatio) {
+            const scale = (guide - frame.y) / frame.height;
+            if (scale > 0) candidates.push({ scale, guide, axis: "horizontal", distance: Math.abs(delta) });
+          } else {
+            candidates.push({ height: guide - frame.y, guide, axis: "horizontal", distance: Math.abs(delta) });
+          }
+        }
+      });
+      const best = candidates.sort((a, b) => a.distance - b.distance)[0];
+      if (!best) return { frame: nextFrame, guides: [] };
+      const snappedFrame = layoutSettings.lockAspectRatio
+        ? {
+          ...nextFrame,
+          width: Math.max(40, Math.round(frame.width * best.scale)),
+          height: Math.max(40, Math.round(frame.height * best.scale)),
+        }
+        : {
+          ...nextFrame,
+          width: Math.max(40, Math.round(best.width ?? nextFrame.width)),
+          height: Math.max(40, Math.round(best.height ?? nextFrame.height)),
+        };
+      return {
+        frame: snappedFrame,
+        guides: [best.axis === "vertical"
+          ? { orientation: "vertical", x: best.guide }
+          : { orientation: "horizontal", y: best.guide }],
+      };
+    }
+
+    const xSnap = snapAxis([
+      { value: nextFrame.x },
+      { value: nextFrame.x + frame.width / 2 },
+      { value: nextFrame.x + frame.width },
+    ], verticalGuides);
+    const ySnap = snapAxis([
+      { value: nextFrame.y },
+      { value: nextFrame.y + frame.height / 2 },
+      { value: nextFrame.y + frame.height },
+    ], horizontalGuides);
+    const guides = [];
+    if (xSnap.guide !== null) guides.push({ orientation: "vertical", x: xSnap.guide });
+    if (ySnap.guide !== null) guides.push({ orientation: "horizontal", y: ySnap.guide });
+    return {
+      frame: {
+        ...nextFrame,
+        x: Math.max(0, Math.round(nextFrame.x + xSnap.delta)),
+        y: Math.max(0, Math.round(nextFrame.y + ySnap.delta)),
+      },
+      guides,
+    };
+  }, [layoutMeta.cells, layoutSettings.cellHeight, layoutSettings.cellWidth, layoutSettings.gridSize, layoutSettings.lockAspectRatio, layoutSettings.snapToGrid]);
+
+  const screenToCanvasPoint = useCallback((clientX, clientY) => {
+    const svgEl = previewRef.current?.querySelector('[data-preview="true"] > svg');
+    if (!svgEl) return { x: clientX, y: clientY };
+    try {
+      const ctm = svgEl.getScreenCTM();
+      if (!ctm) return { x: clientX, y: clientY };
+      return {
+        x: (clientX - ctm.e) / ctm.a,
+        y: (clientY - ctm.f) / ctm.d,
+      };
+    } catch {
+      return { x: clientX, y: clientY };
+    }
+  }, []);
+
+  const handleCanvasMouseDown = useCallback((e) => {
+    if (layoutSettings.mode !== "manual") return;
+    if (e.button !== 0) return;
+    if (e.target.closest?.("text")) return;
+    const resizeHandle = e.target.closest?.("[data-panel-resize-handle]");
+    const panelEl = e.target.closest?.("[data-panel-id]");
+    if (!panelEl) return;
+
+    const panelId = panelEl.getAttribute("data-panel-id");
+    const panel = panels.find(item => item.id === panelId);
+    if (!panel) return;
+    const cell = layoutMeta.cells.find(item => item.panel.id === panelId);
+    const frame = panel.manualFrame || {
+      x: cell?.x || layoutSettings.padding,
+      y: cell?.y || layoutSettings.padding,
+      width: cell?.frameWidth || layoutSettings.cellWidth,
+      height: cell?.frameHeight || layoutSettings.cellHeight,
+    };
+    const start = screenToCanvasPoint(e.clientX, e.clientY);
+
+    panelDragRef.current = {
+      panelId,
+      mode: resizeHandle ? "resize" : "move",
+      start,
+      frame,
+      moved: false,
+    };
+    selectPanel(panelId);
+    setPaletteScope("selected");
+    setSelectedTextId(null);
+    e.preventDefault();
+
+    const onMove = (ev) => {
+      if (!panelDragRef.current) return;
+      const point = screenToCanvasPoint(ev.clientX, ev.clientY);
+      const dx = point.x - panelDragRef.current.start.x;
+      const dy = point.y - panelDragRef.current.start.y;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) panelDragRef.current.moved = true;
+      if (panelDragRef.current.mode === "resize") {
+        const lockedFrame = getAspectLockedFrame(panelDragRef.current.frame, dx, dy);
+        const snapped = snapToPanelGuides(
+          panelDragRef.current.panelId,
+          panelDragRef.current.frame,
+          lockedFrame,
+          "resize"
+        );
+        setSnapGuides(snapped.guides);
+        updateManualFrame(panelDragRef.current.panelId, {
+          width: snapped.frame.width,
+          height: snapped.frame.height,
+        });
+      } else {
+        const snapped = snapToPanelGuides(
+          panelDragRef.current.panelId,
+          panelDragRef.current.frame,
+          {
+            ...panelDragRef.current.frame,
+            x: Math.max(0, snapValue(panelDragRef.current.frame.x + dx)),
+            y: Math.max(0, snapValue(panelDragRef.current.frame.y + dy)),
+          },
+          "move"
+        );
+        setSnapGuides(snapped.guides);
+        updateManualFrame(panelDragRef.current.panelId, {
+          x: snapped.frame.x,
+          y: snapped.frame.y,
+        });
+      }
+    };
+
+    const onUp = () => {
+      if (panelDragRef.current?.moved) suppressCanvasClickRef.current = true;
+      panelDragRef.current = null;
+      setSnapGuides([]);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.setTimeout(() => { suppressCanvasClickRef.current = false; }, 0);
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, [getAspectLockedFrame, layoutMeta.cells, layoutSettings.cellHeight, layoutSettings.cellWidth, layoutSettings.mode, layoutSettings.padding, panels, screenToCanvasPoint, selectPanel, snapToPanelGuides, snapValue, updateManualFrame]);
+
   // ── Canvas click-to-select panel/text ───────────────────────────────────────
   const handleCanvasClick = useCallback((e) => {
+    if (suppressCanvasClickRef.current) return;
     const panelEl = e.target.closest?.("[data-panel-id]");
     if (!panelEl) {
       setPaletteScope("global");
@@ -825,14 +1143,18 @@ export default function Home() {
                     <label style={S.miniField}>
                       <span style={S.rowLabel}>Mode</span>
                       <select value={layoutSettings.mode}
-                        onChange={e => updateLayoutSetting("mode", e.target.value)}
+                        onChange={e => changeLayoutMode(e.target.value)}
                         style={S.selectInput}>
                         <option value="auto">Auto wrap</option>
                         <option value="grid">Grid</option>
                         <option value="row">Force row</option>
                         <option value="column">Force column</option>
+                        <option value="manual">Manual</option>
                       </select>
                     </label>
+                    <button onClick={freezeAutoLayoutToManual} style={{ ...S.applyBtn, width:"100%", marginBottom:8 }}>
+                      Freeze to manual layout
+                    </button>
                     <label style={{ ...S.miniField, marginTop:6, marginBottom:8 }}>
                       <span style={S.rowLabel}>Row alignment</span>
                       <select value={layoutSettings.alignMode}
@@ -880,6 +1202,18 @@ export default function Home() {
                           onChange={e => updateLayoutSetting("cellHeight", Math.max(120, parseInt(e.target.value, 10) || 120))}
                           style={S.numInput} />
                       </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Canvas W</span>
+                        <input type="number" min={300} max={4000} value={layoutSettings.canvasWidth}
+                          onChange={e => updateLayoutSetting("canvasWidth", Math.max(300, parseInt(e.target.value, 10) || 300))}
+                          style={S.numInput} />
+                      </label>
+                      <label style={S.miniField}>
+                        <span style={S.rowLabel}>Canvas H</span>
+                        <input type="number" min={240} max={4000} value={layoutSettings.canvasHeight}
+                          onChange={e => updateLayoutSetting("canvasHeight", Math.max(240, parseInt(e.target.value, 10) || 240))}
+                          style={S.numInput} />
+                      </label>
                     </div>
                     <label style={S.miniField}>
                       <span style={S.rowLabel}>Label format</span>
@@ -918,6 +1252,16 @@ export default function Home() {
                           onChange={e => updateLayoutSetting("showGrid", e.target.checked)} />
                         <span>Show grid</span>
                       </label>
+                      <label style={S.checkboxRow}>
+                        <input type="checkbox" checked={layoutSettings.snapToGrid}
+                          onChange={e => updateLayoutSetting("snapToGrid", e.target.checked)} />
+                        <span>Snap</span>
+                      </label>
+                      <label style={S.checkboxRow}>
+                        <input type="checkbox" checked={layoutSettings.lockAspectRatio}
+                          onChange={e => updateLayoutSetting("lockAspectRatio", e.target.checked)} />
+                        <span>Lock ratio</span>
+                      </label>
                       <label style={S.miniField}>
                         <span style={S.rowLabel}>Grid</span>
                         <input type="number" min={10} max={80} value={layoutSettings.gridSize}
@@ -940,6 +1284,27 @@ export default function Home() {
                         />
                       </div>
                     )}
+                    {activePanel && layoutSettings.mode === "manual" && (
+                      <div style={S.manualFrameBox}>
+                        <div style={S.sectionLabel}>SELECTED FRAME</div>
+                        <div style={S.controlGrid}>
+                          {[
+                            ["x", "X", 0, 4000],
+                            ["y", "Y", 0, 4000],
+                            ["width", "W", 40, 4000],
+                            ["height", "H", 40, 4000],
+                          ].map(([key, label, min, max]) => (
+                            <label key={key} style={S.miniField}>
+                              <span style={S.rowLabel}>{label}</span>
+                              <input type="number" min={min} max={max}
+                                value={Math.round(activePanel.manualFrame?.[key] ?? (key === "width" ? layoutSettings.cellWidth : key === "height" ? layoutSettings.cellHeight : layoutSettings.padding))}
+                                onChange={e => updateManualFrame(activePanel.id, { [key]: Math.max(min, parseInt(e.target.value, 10) || min) })}
+                                style={S.numInput} />
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                 </div>
@@ -956,11 +1321,29 @@ export default function Home() {
                     <button onClick={() => setZoomLevel(1)} style={S.zoomFitBtn}>Fit</button>
                   </div>
 
-                  <div data-preview="true"
-                    style={{ ...S.previewInner, transform: `scale(${zoomLevel})`, transformOrigin: "top left" }}
-                    onClick={handleCanvasClick}
-                    dangerouslySetInnerHTML={{ __html: canvasSvg }}
-                  />
+                  <div style={{ ...S.canvasScaleWrap, transform: `scale(${zoomLevel})`, transformOrigin: "top left" }}>
+                    <div data-preview="true"
+                      style={S.previewInner}
+                      onMouseDown={handleCanvasMouseDown}
+                      onClick={handleCanvasClick}
+                      dangerouslySetInnerHTML={{ __html: canvasSvg }}
+                    />
+                    {layoutSettings.mode === "manual" && snapGuides.length > 0 && (
+                      <svg
+                        data-snap-guides="true"
+                        width={layoutMeta.totalWidth || 0}
+                        height={layoutMeta.totalHeight || 0}
+                        viewBox={`0 0 ${layoutMeta.totalWidth || 0} ${layoutMeta.totalHeight || 0}`}
+                        style={S.snapGuideSvg}
+                      >
+                        {snapGuides.map((guide, index) => guide.orientation === "vertical" ? (
+                          <line key={`${guide.orientation}-${guide.x}-${index}`} x1={guide.x} y1="0" x2={guide.x} y2={layoutMeta.totalHeight || 0} style={S.snapGuideLine} />
+                        ) : (
+                          <line key={`${guide.orientation}-${guide.y}-${index}`} x1="0" y1={guide.y} x2={layoutMeta.totalWidth || 0} y2={guide.y} style={S.snapGuideLine} />
+                        ))}
+                      </svg>
+                    )}
+                  </div>
                   {layoutSettings.showGrid && (
                     <div
                       data-layout-grid="true"
@@ -1196,7 +1579,8 @@ const S = {
                   background:"#101018", color:TEXT, fontFamily:MONO, fontSize:10 },
   activeLabelBox: { display:"flex", flexDirection:"column", gap:6, marginTop:8 },
   checkboxRow:  { display:"flex", alignItems:"center", gap:6, color:MUTED, fontSize:10 },
-  gridOptions:  { display:"grid", gridTemplateColumns:"1fr 74px", gap:8, alignItems:"end", marginTop:8 },
+  gridOptions:  { display:"grid", gridTemplateColumns:"1fr 1fr 1fr 74px", gap:8, alignItems:"end", marginTop:8 },
+  manualFrameBox:{ borderTop:`1px solid ${BORDER}`, marginTop:10, paddingTop:10 },
   visualTextRow:{ display:"grid", gridTemplateColumns:"1fr 92px", gap:8, alignItems:"end", marginBottom:8 },
   applyBtn:     { height:30, padding:"0 10px", borderRadius:6, border:`1px solid ${ACCENT}55`,
                   background:`${ACCENT}18`, color:ACCENT, fontFamily:MONO, fontSize:10, cursor:"pointer" },
@@ -1217,7 +1601,10 @@ const S = {
   presetLabel:   { fontSize:11, color:MUTED, fontFamily:MONO },
 
   previewPane:  { background:"#101018", borderRadius:8, border:`1px solid ${BORDER}`, height:"calc(100vh - 110px)", overflow:"auto", padding:28, position:"relative" },
-  previewInner: { display:"inline-block", minWidth:1, minHeight:1, transition:"transform 0.15s ease", boxShadow:"0 18px 70px rgba(0,0,0,0.32)" },
+  canvasScaleWrap:{ position:"relative", display:"inline-block", minWidth:1, minHeight:1, transition:"transform 0.15s ease" },
+  previewInner: { display:"inline-block", minWidth:1, minHeight:1, boxShadow:"0 18px 70px rgba(0,0,0,0.32)" },
+  snapGuideSvg:{ position:"absolute", inset:0, pointerEvents:"none", zIndex:8, overflow:"visible" },
+  snapGuideLine:{ stroke:ACCENT, strokeWidth:1.5, strokeDasharray:"7 5", vectorEffect:"non-scaling-stroke" },
   gridOverlay:  { position:"absolute", inset:0, pointerEvents:"none", zIndex:6,
                   backgroundImage:"linear-gradient(rgba(108,99,255,0.24) 1px, transparent 1px), linear-gradient(90deg, rgba(108,99,255,0.24) 1px, transparent 1px)" },
 

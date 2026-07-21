@@ -38,3 +38,15 @@
 - Changed PNG export default to 3x.
 - Added rendered-content fit metrics during SVG import so complex SVGs with large blank viewBoxes are fitted by visible content when possible.
 - Changed the preview grid overlay to visible purple grid lines above the white canvas.
+- Added Manual layout mode with per-panel `manualFrame` data.
+- Added Freeze to manual layout, which converts the current auto/grid/row/column layout into editable panel frames.
+- Added canvas drag movement for panels in Manual mode with optional grid snapping.
+- Added a selected-panel bottom-right resize handle in Manual mode.
+- Added selected-panel X/Y/W/H numeric frame controls.
+- Anchored panel labels to their panel frame instead of the fitted plot content so resizing a panel does not move its label.
+- Extended Snap to include magnetic frame alignment against other panels' left/center/right and top/middle/bottom guides.
+- Changed the selected-panel resize handle to preserve the panel frame aspect ratio by default.
+- Added visible snap guide lines when Manual panels magnetically align.
+- Added a Lock ratio control so aspect-preserving resize is explicit and can be disabled for freeform stretching.
+- Made the selected frame and bottom-right resize affordance more visible.
+- Added keyboard nudging for selected Manual panels with Arrow keys and larger Shift+Arrow steps.

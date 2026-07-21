@@ -47,6 +47,12 @@ Initial implementation note:
 - Composed SVG panel groups carry `data-panel-scale`, and the layout core exposes cell metadata for scale-aware text normalization and future drag/snap layout.
 - The first global visual text-size normalizer sets internal SVG font sizes to `targetVisualSize / panelScale`, preserving editable `<text>` nodes.
 - Imported panels may carry `fitMetrics`, measured from rendered SVG content after removing common full-canvas white backgrounds. Layout uses `fitMetrics` before raw SVG metrics to avoid tiny panels caused by large blank viewBoxes.
+- Manual layout stores per-panel `manualFrame` values `{ x, y, width, height }`. The same composition function renders both the canvas and export SVG, so manual panel placement is export-authoritative.
+- Manual layout v1 supports moving panels by dragging, resizing with a selected-panel bottom-right handle, and precise numeric X/Y/W/H frame edits.
+- Panel labels are anchored to the panel frame, not to the fitted plot content. If two frames align, their labels align.
+- Snap mode includes both grid snapping and magnetic snapping to other panel frame edges and centers, with transient snap guide lines shown during drag/resize.
+- Drag resizing preserves the frame aspect ratio by default through `lockAspectRatio`; disabling it allows freeform frame resizing.
+- Selected Manual panels can be nudged with Arrow keys. Shift+Arrow uses the grid size when snapping is enabled, otherwise a 10 px step.
 
 ## Panel Frame
 
@@ -115,7 +121,9 @@ type FigureLayout = {
   margin: number;
   autoLayoutMode: "grid" | "row" | "column" | "manual";
   snapToGrid: boolean;
+  lockAspectRatio: boolean;
   gridSize: number;
+  manualFrames?: Record<string, PanelFrame>;
 };
 ```
 

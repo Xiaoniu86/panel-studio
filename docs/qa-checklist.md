@@ -72,6 +72,18 @@ These apply after the fused MVP exists.
 - Apply visual text normalization and confirm all selected source text nodes receive scale-aware font-size edits.
 - Inspect composed SVG panel groups and confirm `data-panel-scale` is present.
 - Auto-layout panels in a grid.
+- Freeze the current auto layout to Manual mode.
+- Drag a selected panel in Manual mode and confirm its SVG transform and X/Y controls update.
+- Drag the selected panel's bottom-right resize handle and confirm W/H controls update.
+- Confirm drag-resizing preserves the selected panel frame aspect ratio.
+- Toggle Lock ratio off and confirm drag-resizing can change W/H independently.
+- Change selected-panel W/H numeric controls and confirm the panel frame resizes in the canvas.
+- Toggle Snap and confirm dragged panels snap to the grid only when enabled.
+- With Snap enabled, drag one panel near another panel's frame edge/center and confirm it magnetically aligns.
+- Confirm visible snap guide lines appear during magnetic alignment and disappear after mouse release.
+- Use Arrow keys to nudge the selected Manual panel by 1 px, then Shift+Arrow to nudge by the larger step.
+- Resize a panel and confirm its label position remains fixed relative to the selected frame.
+- Confirm Manual mode export uses the same panel positions visible in the canvas.
 - Export combined master SVG.
 - Export high-resolution PNG.
 - Confirm high-resolution PNG defaults to 3x.
