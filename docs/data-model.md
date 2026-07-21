@@ -44,6 +44,7 @@ Initial implementation note:
 - Labels are position-derived by default and can be hidden or overridden per panel.
 - Layout settings currently include layout mode, row alignment, columns, gap, margin, cell width, cell height, label format, label position, label distance, label font size, and preview grid settings.
 - Palette presets can be applied to the selected panel or globally; data colors are mapped by series order while neutral/text/axis colors are preserved.
+- Palette presets are organized as Colorblind-safe, Sequential, Journal, and General. Each preset can carry a `type` and `note` so the UI explains whether it is categorical, sequential, journal-style, or a general fallback.
 - Composed SVG panel groups carry `data-panel-scale`, and the layout core exposes cell metadata for scale-aware text normalization and future drag/snap layout.
 - The first global visual text-size normalizer sets internal SVG font sizes to `targetVisualSize / panelScale`, preserving editable `<text>` nodes.
 - Imported panels may carry `fitMetrics`, measured from rendered SVG content after removing common full-canvas white backgrounds. Layout uses `fitMetrics` before raw SVG metrics to avoid tiny panels caused by large blank viewBoxes.

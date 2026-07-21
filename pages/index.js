@@ -888,7 +888,7 @@ export default function Home() {
     return () => { textEls.forEach(el => { el.style.cursor = ''; }); };
   }, [canvasSvg]);
 
-  const [expandedPresetCat, setExpandedPresetCat] = useState("Journals");
+  const [expandedPresetCat, setExpandedPresetCat] = useState("Colorblind-safe");
   const applyPreset = useCallback((preset) => {
     if (paletteScope === "global") {
       setPanels(prev => prev.map(panel => {
@@ -1399,19 +1399,19 @@ export default function Home() {
                     <div style={S.sideSection}>
                       <div style={S.sectionLabel}>PALETTE PRESETS</div>
                       {PRESET_CATEGORIES.map(cat => (
-                        <div key={cat.label} style={{ marginBottom:2 }}>
+                        <div key={cat.label} style={S.presetCategory}>
                           <div
-                            style={{
-                              display:"flex", justifyContent:"space-between", alignItems:"center",
-                              padding:"5px 0", cursor:"pointer", userSelect:"none",
-                            }}
+                            style={S.presetCategoryHeader}
                             onClick={() => setExpandedPresetCat(expandedPresetCat === cat.label ? null : cat.label)}
                           >
-                            <span style={{ fontSize:10, color: expandedPresetCat === cat.label ? TEXT : MUTED, fontWeight:500 }}>
-                              {cat.label}
-                            </span>
-                            <span style={{ fontSize:9, color:MUTED }}>
-                              {cat.palettes.length}  {expandedPresetCat === cat.label ? "▲" : "▼"}
+                            <div style={{ minWidth:0 }}>
+                              <div style={{ fontSize:10, color: expandedPresetCat === cat.label ? TEXT : MUTED, fontWeight:600 }}>
+                                {cat.label}
+                              </div>
+                              {cat.description && <div style={S.presetCategoryDesc}>{cat.description}</div>}
+                            </div>
+                            <span style={S.presetCategoryCount}>
+                              {cat.palettes.length} {expandedPresetCat === cat.label ? "▲" : "▼"}
                             </span>
                           </div>
                           {expandedPresetCat === cat.label && (
@@ -1419,10 +1419,16 @@ export default function Home() {
                               {cat.palettes.map(p => (
                                 <button key={p.label} style={S.presetBtn} onClick={() => applyPreset(p)}>
                                   <div style={S.presetSwatches}>
-                                    {p.colors.slice(0,6).map((c,i) =>
+                                    {p.colors.slice(0,8).map((c,i) =>
                                       <div key={i} style={{...S.presetSwatch, background:c}} />)}
                                   </div>
-                                  <span style={S.presetLabel}>{p.label}</span>
+                                  <div style={S.presetTextBlock}>
+                                    <div style={S.presetTitleRow}>
+                                      <span style={S.presetLabel}>{p.label}</span>
+                                      {p.type && <span style={S.presetType}>{p.type}</span>}
+                                    </div>
+                                    {p.note && <span style={S.presetNote}>{p.note}</span>}
+                                  </div>
                                 </button>
                               ))}
                             </div>
@@ -1594,11 +1600,23 @@ const S = {
   tab:         { flex:1, padding:"6px 0", background:"none", border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, fontSize:10, cursor:"pointer", fontFamily:MONO, transition:"all 0.15s" },
   tabActive:   { background:`${ACCENT}22`, borderColor:`${ACCENT}66`, color:ACCENT },
 
-  presetRow:     { display:"flex", flexDirection:"column", gap:5 },
-  presetBtn:     { display:"flex", alignItems:"center", gap:9, background:"none", border:`1px solid ${BORDER}`, borderRadius:7, padding:"5px 9px", cursor:"pointer", color:TEXT, textAlign:"left" },
-  presetSwatches:{ display:"flex", gap:3 },
-  presetSwatch:  { width:13, height:13, borderRadius:3 },
-  presetLabel:   { fontSize:11, color:MUTED, fontFamily:MONO },
+  presetCategory:{ marginBottom:4, borderBottom:`1px solid ${BORDER}66`, paddingBottom:2 },
+  presetCategoryHeader:{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8,
+                  padding:"6px 0", cursor:"pointer", userSelect:"none" },
+  presetCategoryDesc:{ marginTop:2, fontSize:9, color:MUTED, lineHeight:1.35 },
+  presetCategoryCount:{ flexShrink:0, fontSize:9, color:MUTED },
+  presetRow:     { display:"flex", flexDirection:"column", gap:6, paddingBottom:6 },
+  presetBtn:     { display:"grid", gridTemplateColumns:"62px minmax(0,1fr)", alignItems:"center", gap:9,
+                  background:"#111119", border:`1px solid ${BORDER}`, borderRadius:7, padding:"7px 8px",
+                  cursor:"pointer", color:TEXT, textAlign:"left" },
+  presetSwatches:{ display:"grid", gridTemplateColumns:"repeat(4, 1fr)", gap:3 },
+  presetSwatch:  { width:"100%", height:12, borderRadius:3 },
+  presetTextBlock:{ minWidth:0, display:"flex", flexDirection:"column", gap:3 },
+  presetTitleRow:{ display:"flex", alignItems:"center", gap:6, minWidth:0 },
+  presetLabel:   { fontSize:11, color:TEXT, fontFamily:MONO, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" },
+  presetType:    { flexShrink:0, padding:"1px 5px", borderRadius:999, border:`1px solid ${ACCENT}44`,
+                  color:ACCENT, background:`${ACCENT}14`, fontSize:8, lineHeight:1.4, textTransform:"uppercase" },
+  presetNote:    { fontSize:9, color:MUTED, lineHeight:1.35 },
 
   previewPane:  { background:"#101018", borderRadius:8, border:`1px solid ${BORDER}`, height:"calc(100vh - 110px)", overflow:"auto", padding:28, position:"relative" },
   canvasScaleWrap:{ position:"relative", display:"inline-block", minWidth:1, minHeight:1, transition:"transform 0.15s ease" },

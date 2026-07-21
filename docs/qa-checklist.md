@@ -65,6 +65,9 @@ These apply after the fused MVP exists.
 - Confirm all panels stay readable when three or more panels are composed.
 - Apply shared theme across all panels.
 - Apply a selected-panel theme override.
+- Confirm palette presets are grouped into Colorblind-safe, Sequential, Journal, and General.
+- Confirm each palette preset shows a visible swatch preview, type tag, and short usage note.
+- Apply at least one colorblind-safe palette and one single-hue sequential palette.
 - Confirm applying a palette to all panels maps each panel's first data series to the same first theme color.
 - Confirm neutral text, axes, and grid colors are not unexpectedly remapped by palette presets.
 - Edit one text node in a selected panel.
