@@ -37,6 +37,8 @@ type FigurePanel = {
 Initial implementation note:
 
 - `lib/panelProject.js` now provides panel ids, default alphabetical labels, SVG metric extraction, and a first-pass composed master SVG.
+- Project JSON v1 uses `.panelstudio.json`, embeds each panel's original SVG text, and restores panels by reparsing those SVG sources on import.
+- Importing a Project JSON file currently replaces the active project instead of merging into it.
 - The editor now uses a fused three-column workspace: left assembly/layout controls, center WYSIWYG export canvas, and right global/selected-panel inspector.
 - The center canvas always renders the composed master SVG; editor-only selection overlays are kept separate from the export SVG.
 - The current editor edits one selected panel at a time for detailed text/color controls, while global presets can update all loaded panels.

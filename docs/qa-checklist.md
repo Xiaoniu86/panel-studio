@@ -41,6 +41,8 @@ Use SVG files in `fixtures/svg/`.
 - Export SVG.
 - Export PNG at the default 3x.
 - Confirm 1x/2x/3x/4x PNG options remain available once implemented.
+- Export Project JSON and confirm the downloaded file contains `schemaVersion: 1` and embedded panel SVG text.
+- Import Project JSON and confirm it replaces the current project while restoring the active panel, labels, layout, colors, and text edits.
 
 ## Multi-Panel Checks
 
@@ -91,6 +93,7 @@ These apply after the fused MVP exists.
 - Export high-resolution PNG.
 - Confirm high-resolution PNG defaults to 3x.
 - Export project JSON and import it again.
+- Confirm Project JSON import restores manual panel frames and custom/hidden labels.
 - Reopen exported SVG in the browser and confirm panels remain visible.
 - Inspect exported SVG and confirm text elements are not rasterized by default.
 

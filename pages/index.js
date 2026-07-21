@@ -12,6 +12,7 @@ import TextEditor   from "../components/TextEditor";
 import PreviewOverlay from "../components/PreviewOverlay";
 import ThemeManager from "../components/ThemeManager";
 import { PRESET_CATEGORIES } from "../lib/colorPresets";
+import { assertCompatibleProjectDocument, buildProjectDocument, getProjectDownloadName } from "../lib/projectFile";
 
 const INITIAL_EDITABLE = {
   colorMap: {},
@@ -194,6 +195,7 @@ export default function Home() {
   const [visualTextSize, setVisualTextSize] = useState(10);
   const [snapGuides, setSnapGuides] = useState([]);
   const fileInputRef = useRef();
+  const projectInputRef = useRef();
   const previewRef = useRef();
   const panelDragRef = useRef(null);
   const suppressCanvasClickRef = useRef(false);
@@ -251,6 +253,44 @@ export default function Home() {
 
   const exportName = `${projectName || "figure"}.svg`;
 
+  const getCurrentPanelsForProject = useCallback(() => (
+    panels.map(panel => {
+      if (panel.id !== activePanelId) return panel;
+      return {
+        ...panel,
+        fileName,
+        svgText: svgText || panel.svgText,
+        parsed: parsed || panel.parsed,
+        patch: patch || panel.patch,
+        previewSvg: previewSvg || panel.previewSvg,
+        editable,
+      };
+    })
+  ), [activePanelId, editable, fileName, panels, parsed, patch, previewSvg, svgText]);
+
+  const downloadProjectJson = useCallback(() => {
+    if (!panels.length) return;
+    const project = buildProjectDocument({
+      projectName,
+      activePanelId,
+      layoutSettings,
+      paletteScope,
+      visualTextSize,
+      panels: getCurrentPanelsForProject().map(panel => ({
+        ...panel,
+        editable: panel.editable || INITIAL_EDITABLE,
+      })),
+    });
+
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = getProjectDownloadName(project.projectName);
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [activePanelId, getCurrentPanelsForProject, layoutSettings, paletteScope, panels.length, projectName, visualTextSize]);
+
   const syncEditorFromPanel = useCallback((panel) => {
     setActivePanelId(panel.id);
     setSvgText(panel.svgText);
@@ -261,6 +301,69 @@ export default function Home() {
     setSelectedTextId(null);
     resetHistory(panel.editable || INITIAL_EDITABLE);
   }, [resetHistory]);
+
+  const importProjectJson = useCallback(async (file) => {
+    if (!file) return;
+    setLoading(true);
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      assertCompatibleProjectDocument(data);
+
+      const importedPanels = [];
+      for (const savedPanel of data.panels) {
+        if (!savedPanel.svgText || typeof savedPanel.svgText !== "string") {
+          throw new Error(`Panel ${savedPanel.fileName || savedPanel.id || ""} is missing embedded SVG text.`);
+        }
+        const result = parseSVG(savedPanel.svgText);
+        const p = await loadPatch(result?.chartType || "unknown");
+        const initEditable = buildInitialEditable(result, p);
+        const nextEditable = {
+          ...initEditable,
+          ...(savedPanel.editable || {}),
+          colorMap: { ...initEditable.colorMap, ...(savedPanel.editable?.colorMap || {}) },
+          controls: { ...initEditable.controls, ...(savedPanel.editable?.controls || {}) },
+          textEdits: savedPanel.editable?.textEdits || initEditable.textEdits,
+          gradientEdits: savedPanel.editable?.gradientEdits || initEditable.gradientEdits,
+          canvasPadding: savedPanel.editable?.canvasPadding || initEditable.canvasPadding,
+          canvasPaddingColor: savedPanel.editable?.canvasPaddingColor || initEditable.canvasPaddingColor,
+        };
+        const panel = {
+          id: savedPanel.id || createPanelId(),
+          fileName: savedPanel.fileName || "imported.svg",
+          svgText: savedPanel.svgText,
+          parsed: result,
+          patch: p,
+          fitMetrics: savedPanel.fitMetrics || measureSvgFitMetrics(result.svgText),
+          editable: nextEditable,
+          manualFrame: savedPanel.manualFrame || null,
+          labelHidden: Boolean(savedPanel.labelHidden),
+          customLabel: savedPanel.customLabel || "",
+        };
+        panel.previewSvg = themedSvgFromPanel(panel, nextEditable);
+        importedPanels.push(panel);
+      }
+
+      const activeId = importedPanels.some(panel => panel.id === data.activePanelId)
+        ? data.activePanelId
+        : importedPanels[0].id;
+      const activeImportedPanel = importedPanels.find(panel => panel.id === activeId) || importedPanels[0];
+
+      setProjectName(data.projectName || "Untitled Figure");
+      setPanels(importedPanels);
+      setLayoutSettings({ ...DEFAULT_LAYOUT, ...(data.layoutSettings || {}) });
+      setPaletteScope(data.paletteScope === "global" ? "global" : "selected");
+      setVisualTextSize(Number(data.visualTextSize) || 10);
+      setZoomLevel(1);
+      setSnapGuides([]);
+      syncEditorFromPanel(activeImportedPanel);
+    } catch (err) {
+      console.error(err);
+      alert("Project import failed: " + err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [syncEditorFromPanel]);
 
   const updateLayoutSetting = useCallback((key, value) => {
     setLayoutSettings(prev => ({ ...prev, [key]: value }));
@@ -381,9 +484,20 @@ export default function Home() {
 
   // ── Load file ───────────────────────────────────────────────────────────────
   const loadFiles = useCallback(async (files) => {
-    const svgFiles = Array.from(files || []).filter(file => file?.name?.endsWith(".svg"));
+    const incomingFiles = Array.from(files || []);
+    const projectFiles = incomingFiles.filter(file => /\.json$/i.test(file?.name || ""));
+    if (projectFiles.length > 0) {
+      if (incomingFiles.length > 1) {
+        alert("Please import one Project JSON file at a time.");
+        return;
+      }
+      await importProjectJson(projectFiles[0]);
+      return;
+    }
+
+    const svgFiles = incomingFiles.filter(file => /\.svg$/i.test(file?.name || ""));
     if (!svgFiles.length) {
-      alert("Please upload SVG files.");
+      alert("Please upload SVG files or a Panel Studio Project JSON file.");
       return;
     }
 
@@ -416,7 +530,7 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [syncEditorFromPanel]);
+  }, [importProjectJson, syncEditorFromPanel]);
 
   useEffect(() => {
     if (!activePanelId || !parsed) return;
@@ -439,6 +553,9 @@ export default function Home() {
     setSelectedTextId(null);
     setLayoutSettings(DEFAULT_LAYOUT);
     setPaletteScope("selected");
+    setVisualTextSize(10);
+    setZoomLevel(1);
+    setSnapGuides([]);
     resetHistory(INITIAL_EDITABLE);
   }, [resetHistory]);
 
@@ -1045,14 +1162,16 @@ export default function Home() {
                 onDrop={onDrop}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <input ref={fileInputRef} type="file" accept=".svg" multiple
+                <input ref={fileInputRef} type="file" multiple
                   style={{ display:"none" }} onChange={e => { loadFiles(e.target.files); e.target.value = ""; }} />
+                <input ref={projectInputRef} type="file"
+                  style={{ display:"none" }} onChange={e => { importProjectJson(e.target.files?.[0]); e.target.value = ""; }} />
                 {loading
                   ? <div style={S.uploadMsg}>⟳ Parsing SVG…</div>
                   : <>
                       <div style={S.uploadIcon}>⬆</div>
-                      <div style={S.uploadMsg}>Drop SVG here, or click to browse</div>
-                      <div style={S.uploadSub}>matplotlib · ggplot2 · seaborn · plotly · any SVG</div>
+                      <div style={S.uploadMsg}>Drop SVG or Project JSON here, or click to browse</div>
+                      <div style={S.uploadSub}>matplotlib · ggplot2 · seaborn · plotly · .panelstudio.json</div>
                     </>}
               </div>
               <div style={{ display:"flex", alignItems:"center", gap:10 }}>
@@ -1062,6 +1181,9 @@ export default function Home() {
               </div>
               <button onClick={loadExample} style={S.exampleBtn}>
                 ✦ Try with a sample chart
+              </button>
+              <button onClick={() => projectInputRef.current?.click()} style={{ ...S.exampleBtn, background:"#1A1A24", borderColor:BORDER, color:TEXT }}>
+                Import Project JSON
               </button>
               <div style={S.badgeRow}>
                 {["line","bar","scatter","heatmap","violin","boxplot"].map(t =>
@@ -1083,8 +1205,10 @@ export default function Home() {
                   </div>
                   <div style={S.fileName}>{fileName}</div>
 
-                  <input ref={fileInputRef} type="file" accept=".svg" multiple
+                  <input ref={fileInputRef} type="file" multiple
                     style={{ display:"none" }} onChange={e => { loadFiles(e.target.files); e.target.value = ""; }} />
+                  <input ref={projectInputRef} type="file"
+                    style={{ display:"none" }} onChange={e => { importProjectJson(e.target.files?.[0]); e.target.value = ""; }} />
 
                   <div style={S.projectRow}>
                     <input
@@ -1098,6 +1222,9 @@ export default function Home() {
                     </button>
                     <button onClick={loadExample} style={S.addPanelBtn}>
                       Sample
+                    </button>
+                    <button onClick={() => projectInputRef.current?.click()} style={S.addPanelBtn}>
+                      Import
                     </button>
                   </div>
 
@@ -1500,7 +1627,12 @@ export default function Home() {
 
                 {activeTab === "export" && (
                   <div style={S.sideSection}>
-                    <ExportBar svgText={exportSvg} fileName={exportName} />
+                    <ExportBar
+                      svgText={exportSvg}
+                      fileName={exportName}
+                      onDownloadProject={downloadProjectJson}
+                      canDownloadProject={hasPanels}
+                    />
                   </div>
                 )}
               </aside>

@@ -20,7 +20,7 @@ if (typeof document !== 'undefined') {
   }
 }
 
-export default function ExportBar({ svgText, fileName }) {
+export default function ExportBar({ svgText, fileName, onDownloadProject, canDownloadProject = false }) {
   const [pngScale,   setPngScale]   = useState(3);
   const [exporting,  setExporting]  = useState(null);  // null | "png" | "done"
 
@@ -103,6 +103,12 @@ export default function ExportBar({ svgText, fileName }) {
         style={{ ...btnStyle, background:`${ACCENT}22`, borderColor:`${ACCENT}55`,
           color: svgText ? ACCENT : MUTED }}>
         ↓ Download SVG
+      </button>
+
+      <button onClick={onDownloadProject} disabled={!canDownloadProject}
+        style={{ ...btnStyle, background:"#1A1A24", borderColor:BORDER,
+          color: canDownloadProject ? TEXT : MUTED }}>
+        ↓ Export Project JSON
       </button>
 
       {/* PNG row */}

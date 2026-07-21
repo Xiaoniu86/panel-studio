@@ -27,6 +27,7 @@
 - Changed palette presets to preserve neutral/text/axis colors while mapping data colors by series order.
 - Reorganized palette presets into Colorblind-safe, Sequential, Journal, and General categories with short usage notes.
 - Added colorblind-safe categorical palettes and single-hue light-to-dark sequential palettes.
+- Added Project JSON v1 export/import with embedded SVG sources and editable panel state.
 - Injected stable text ids and changed the text selection overlay to pixel-aligned rendered bounds.
 - Added multi-file SVG upload for file picker and drag-and-drop.
 - Added layout mode controls: auto wrap, grid, force row, and force column.
