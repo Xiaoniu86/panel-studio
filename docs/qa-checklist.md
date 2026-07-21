@@ -4,9 +4,19 @@ Run this before calling an iteration complete.
 
 ## Static Checks
 
-- `npm run lint`
-- `npm run build`
+- `PATH=/Users/frida/.nvm/versions/node/v25.7.0/bin:$PATH npm run lint`
+- `PATH=/Users/frida/.nvm/versions/node/v25.7.0/bin:$PATH npm run build`
 - Review `git diff` for unrelated changes.
+
+## Local Browser Smoke Test
+
+- Start dev server: `PATH=/Users/frida/.nvm/versions/node/v25.7.0/bin:$PATH npm run dev`.
+- Open `http://localhost:3000`.
+- Confirm the home page loads.
+- Click the built-in sample chart button.
+- Confirm one preview SVG renders visibly.
+- Confirm SVG text remains as `<text>` nodes.
+- Confirm no app console errors are emitted.
 
 ## Fixture Checks
 
@@ -57,8 +67,10 @@ These apply after the fused MVP exists.
 - Desktop: 1280 x 720.
 - Laptop: 1024 x 768.
 - Narrow: 768 x 900.
+- Mobile narrow: 390 x 844.
 - Confirm controls remain reachable.
 - Confirm preview does not cover inspector controls.
+- Confirm the preview SVG has non-zero rendered width and height after loading a chart.
 
 ## Accessibility And Usability
 

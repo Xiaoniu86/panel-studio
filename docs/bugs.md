@@ -27,8 +27,15 @@
 
 - Area: editor layout
 - Risk: sidebar and preview become cramped on split-screen or narrow devices.
-- Evidence: fixed `300px 1fr` grid and fixed viewport-height panels.
+- Evidence: fixed `300px 1fr` grid and fixed viewport-height panels. In a 390 x 844 browser smoke test, the sample chart loaded but the preview SVG measured as `0 x 0`, making it effectively invisible.
 - Fix direction: add breakpoints and/or collapsible inspector panels.
+
+### P1: Product Branding Still Uses SVG Themer
+
+- Area: visible UI, browser title
+- Risk: users see the old tool identity instead of `Panel Studio`.
+- Evidence: browser smoke test showed page title and header text as `SVG Themer`.
+- Fix direction: rename visible product surfaces after the fused app shell is introduced.
 
 ### P1: PNG Export Has Fragile Dimension Handling
 
@@ -41,6 +48,19 @@
 - Area: docs
 - Risk: setup confusion and unsafe public storage rules.
 - Fix direction: rewrite README after product direction is settled.
+
+### P2: Dependency Baseline Needs Hardening
+
+- Area: dependencies
+- Risk: npm install reported deprecated transitive packages, 26 audit findings, and a `next@14.2.3` security warning.
+- Fix direction: upgrade Next.js and related dependencies in a dedicated dependency-hardening pass with lint/build/browser regression checks.
+
+### P2: Google Fonts Optimization Is Network-Fragile
+
+- Area: build, typography
+- Risk: restricted or offline builds skip Google Fonts optimization.
+- Evidence: `npm run build` passed but warned that the Google Fonts stylesheet could not be downloaded.
+- Fix direction: self-host fonts or switch to a system-font stack for the core scientific UI.
 
 ## Resolved
 

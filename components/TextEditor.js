@@ -2,7 +2,7 @@
 // Per-text-node editing: content, font size, font family
 // Plus global font controls, batch editing, and gradient colorbar editor
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 
 const MONO   = "'DM Mono', monospace";
 const ACCENT = "#6C63FF";
@@ -67,11 +67,14 @@ export default function TextEditor({
   }, [selectedTextId, textNodes]);
 
   // Group text nodes by role
-  const byRole = {};
-  for (const node of (textNodes || [])) {
-    if (!byRole[node.role]) byRole[node.role] = [];
-    byRole[node.role].push(node);
-  }
+  const byRole = useMemo(() => {
+    const grouped = {};
+    for (const node of (textNodes || [])) {
+      if (!grouped[node.role]) grouped[node.role] = [];
+      grouped[node.role].push(node);
+    }
+    return grouped;
+  }, [textNodes]);
 
   const hasTextNodes = (textNodes || []).length > 0;
 
@@ -197,7 +200,7 @@ export default function TextEditor({
             ⚠️ No text elements detected.<br/>
             In Python, add:<br/>
             <span style={{ fontFamily:MONO, color:ACCENT }}>
-              mpl.rcParams['svg.fonttype'] = 'none'
+              mpl.rcParams[&apos;svg.fonttype&apos;] = &apos;none&apos;
             </span><br/>
             then re-save your SVG and upload again.
           </div>

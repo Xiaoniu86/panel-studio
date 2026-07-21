@@ -23,6 +23,8 @@ const INITIAL_EDITABLE = {
   canvasPaddingColor: "#ffffff",
 };
 
+const NEUTRAL = new Set(['#ffffff', '#000000']);
+
 export default function Home() {
   const [svgText,      setSvgText]      = useState(null);
   const [parsed,       setParsed]       = useState(null);
@@ -271,7 +273,6 @@ export default function Home() {
   }, [previewSvg, parsed]);
 
   const [expandedPresetCat, setExpandedPresetCat] = useState("Journals");
-  const NEUTRAL = new Set(['#ffffff', '#000000']);
   const applyPreset = useCallback((preset) => {
     setEditable(prev => {
       const newMap = {};
@@ -374,15 +375,12 @@ export default function Home() {
       });
     } catch(err) { console.error(err); }
     finally { setLoading(false); }
-  }, [resetHistory]);
+  }, [EXAMPLE_SVG, resetHistory]);
 
   return (
     <>
       <Head>
         <title>SVG Themer</title>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
       </Head>
 
       <div style={S.root}>
