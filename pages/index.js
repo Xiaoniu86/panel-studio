@@ -1,8 +1,9 @@
 // pages/index.js
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import Head from "next/head";
 import { parseSVG, applyTheme } from "../lib/svgParser";
 import { loadPatch } from "../lib/patches";
+import { composePanelSvg, createPanelId, labelForIndex } from "../lib/panelProject";
 import useUndoRedo from "../lib/useUndoRedo";
 import ControlPanel from "../components/ControlPanel";
 import ColorMapper  from "../components/ColorMapper";
@@ -25,7 +26,30 @@ const INITIAL_EDITABLE = {
 
 const NEUTRAL = new Set(['#ffffff', '#000000']);
 
+function buildInitialEditable(parsed, patch) {
+  const initControls = {};
+  for (const ctrl of (patch?.controls || [])) initControls[ctrl.key] = ctrl.default;
+
+  const initColors = {};
+  for (const hex of Object.keys(parsed?.colorGroups || {})) initColors[hex] = hex;
+
+  return {
+    colorMap: initColors,
+    controls: initControls,
+    textEdits: {},
+    globalFont: "",
+    globalFontSize: 1,
+    gradientEdits: {},
+    canvasPadding: { top: 0, bottom: 0, left: 0, right: 0 },
+    canvasPaddingColor: "#ffffff",
+  };
+}
+
 export default function Home() {
+  const [projectName, setProjectName] = useState("Untitled Figure");
+  const [panels,      setPanels]      = useState([]);
+  const [activePanelId, setActivePanelId] = useState(null);
+  const [viewMode,    setViewMode]    = useState("panel"); // panel | layout
   const [svgText,      setSvgText]      = useState(null);
   const [parsed,       setParsed]       = useState(null);
   const [patch,        setPatch]        = useState(null);
@@ -49,6 +73,35 @@ export default function Home() {
   } = useUndoRedo(INITIAL_EDITABLE);
 
   const { colorMap, controls, textEdits, globalFont, globalFontSize, gradientEdits, canvasPadding, canvasPaddingColor } = editable;
+  const hasPanels = panels.length > 0;
+  const composedSvg = useMemo(() => {
+    const syncedPanels = panels.map(panel => (
+      panel.id === activePanelId
+        ? { ...panel, previewSvg: previewSvg || panel.previewSvg, svgText: svgText || panel.svgText }
+        : panel
+    ));
+    return composePanelSvg(syncedPanels);
+  }, [activePanelId, panels, previewSvg, svgText]);
+
+  const displaySvg = viewMode === "layout" && composedSvg
+    ? composedSvg
+    : showOriginal
+      ? (parsed?.svgText || "")
+      : (previewSvg || "");
+
+  const exportSvg = viewMode === "layout" && composedSvg ? composedSvg : previewSvg;
+  const exportName = viewMode === "layout" ? `${projectName}.svg` : fileName;
+
+  const syncEditorFromPanel = useCallback((panel) => {
+    setActivePanelId(panel.id);
+    setSvgText(panel.svgText);
+    setParsed(panel.parsed);
+    setPatch(panel.patch);
+    setPreviewSvg(panel.previewSvg || panel.parsed?.svgText || panel.svgText);
+    setFileName(panel.fileName);
+    setSelectedTextId(null);
+    resetHistory(panel.editable || INITIAL_EDITABLE);
+  }, [resetHistory]);
 
   // ── Keyboard shortcuts (Cmd+Z / Cmd+Shift+Z) ─────────────────────────────
   useEffect(() => {
@@ -87,38 +140,86 @@ export default function Home() {
     setFileName(file.name);
     setLoading(true);
     try {
-      const text   = await file.text();
+      const text = await file.text();
       const result = parseSVG(text);
-      setSvgText(text);
-      setParsed(result);
-      setPreviewSvg(result.svgText);
-
       const p = await loadPatch(result?.chartType || "unknown");
-      setPatch(p);
+      const initEditable = buildInitialEditable(result, p);
+      const panel = {
+        id: createPanelId(),
+        label: labelForIndex(panels.length),
+        fileName: file.name,
+        svgText: text,
+        parsed: result,
+        patch: p,
+        previewSvg: result.svgText,
+        editable: initEditable,
+      };
 
-      const initControls = {};
-      for (const ctrl of (p?.controls || [])) initControls[ctrl.key] = ctrl.default;
-
-      const initColors = {};
-      for (const hex of Object.keys(result?.colorGroups || {})) initColors[hex] = hex;
-
-      resetHistory({
-        colorMap: initColors,
-        controls: initControls,
-        textEdits: {},
-        globalFont: "",
-        globalFontSize: 1,
-        gradientEdits: {},
-        canvasPadding: { top: 0, bottom: 0, left: 0, right: 0 },
-        canvasPaddingColor: "#ffffff",
-      });
+      setPanels(prev => [...prev, panel]);
+      syncEditorFromPanel(panel);
+      setViewMode("panel");
     } catch (err) {
       console.error(err);
       alert("Error loading SVG: " + err.message);
     } finally {
       setLoading(false);
     }
+  }, [panels.length, syncEditorFromPanel]);
+
+  useEffect(() => {
+    if (!activePanelId || !parsed) return;
+    setPanels(prev => prev.map(panel => (
+      panel.id === activePanelId
+        ? { ...panel, fileName, svgText, parsed, patch, previewSvg, editable }
+        : panel
+    )));
+  }, [activePanelId, editable, fileName, parsed, patch, previewSvg, svgText]);
+
+  const resetProject = useCallback(() => {
+    setProjectName("Untitled Figure");
+    setPanels([]);
+    setActivePanelId(null);
+    setSvgText(null);
+    setParsed(null);
+    setPatch(null);
+    setPreviewSvg(null);
+    setFileName("");
+    setSelectedTextId(null);
+    setViewMode("panel");
+    resetHistory(INITIAL_EDITABLE);
   }, [resetHistory]);
+
+  const selectPanel = useCallback((id) => {
+    const panel = panels.find(item => item.id === id);
+    if (panel) syncEditorFromPanel(panel);
+  }, [panels, syncEditorFromPanel]);
+
+  const deletePanel = useCallback((id) => {
+    const index = panels.findIndex(panel => panel.id === id);
+    if (index < 0) return;
+    const nextPanels = panels.filter(panel => panel.id !== id);
+    setPanels(nextPanels);
+
+    if (id !== activePanelId) return;
+    const nextActive = nextPanels[Math.min(index, nextPanels.length - 1)];
+    if (nextActive) {
+      syncEditorFromPanel(nextActive);
+    } else {
+      resetProject();
+    }
+  }, [activePanelId, panels, resetProject, syncEditorFromPanel]);
+
+  const movePanel = useCallback((id, direction) => {
+    setPanels(prev => {
+      const index = prev.findIndex(panel => panel.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [panel] = next.splice(index, 1);
+      next.splice(target, 0, panel);
+      return next;
+    });
+  }, []);
 
   // ── Re-apply theme on any change ────────────────────────────────────────────
   useEffect(() => {
@@ -286,7 +387,7 @@ export default function Home() {
   }, [setEditable]);
 
   // ── Example SVG (built-in scatter plot) ──────────────────────────────────────
-  const EXAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
+  const EXAMPLE_SVG = useMemo(() => `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
   <rect width="480" height="360" fill="#ffffff"/>
   <!-- Grid lines -->
   <line x1="60" y1="40" x2="60" y2="300" stroke="#e0e0e0" stroke-width="1"/>
@@ -351,36 +452,36 @@ export default function Home() {
   <text x="320" y="76" font-family="Arial" font-size="11" fill="#333333">Group B</text>
   <circle cx="310" cy="89" r="5" fill="#34A853"/>
   <text x="320" y="93" font-family="Arial" font-size="11" fill="#333333">Group C</text>
-</svg>`;
+</svg>`, []);
 
   const loadExample = useCallback(async () => {
     setLoading(true);
     setFileName("example_scatter.svg");
     try {
       const result = parseSVG(EXAMPLE_SVG);
-      setSvgText(EXAMPLE_SVG);
-      setParsed(result);
-      setPreviewSvg(result.svgText);
       const p = await loadPatch(result?.chartType || "unknown");
-      setPatch(p);
-      const initControls = {};
-      for (const ctrl of (p?.controls || [])) initControls[ctrl.key] = ctrl.default;
-      const initColors = {};
-      for (const hex of Object.keys(result?.colorGroups || {})) initColors[hex] = hex;
-      resetHistory({
-        colorMap: initColors, controls: initControls,
-        textEdits: {}, globalFont: "", globalFontSize: 1,
-        gradientEdits: {}, canvasPadding: { top:0, bottom:0, left:0, right:0 },
-        canvasPaddingColor: "#ffffff",
-      });
+      const initEditable = buildInitialEditable(result, p);
+      const panel = {
+        id: createPanelId(),
+        label: labelForIndex(panels.length),
+        fileName: "example_scatter.svg",
+        svgText: EXAMPLE_SVG,
+        parsed: result,
+        patch: p,
+        previewSvg: result.svgText,
+        editable: initEditable,
+      };
+      setPanels(prev => [...prev, panel]);
+      syncEditorFromPanel(panel);
+      setViewMode("panel");
     } catch(err) { console.error(err); }
     finally { setLoading(false); }
-  }, [EXAMPLE_SVG, resetHistory]);
+  }, [EXAMPLE_SVG, panels.length, syncEditorFromPanel]);
 
   return (
     <>
       <Head>
-        <title>SVG Themer</title>
+        <title>Panel Studio</title>
       </Head>
 
       <div style={S.root}>
@@ -388,11 +489,11 @@ export default function Home() {
           <div style={S.headerInner}>
             <div style={S.logo}>
               <span style={S.logoMark}>◈</span>
-              <span style={S.logoText}>SVG Themer</span>
+              <span style={S.logoText}>Panel Studio</span>
             </div>
 
             {/* Undo / Redo buttons */}
-            {parsed && (
+            {hasPanels && (
               <div style={{ display:"flex", gap:4, marginLeft:16 }}>
                 <button onClick={undo} disabled={!canUndo} title="Undo (Cmd+Z)"
                   style={{ ...S.undoBtn, opacity: canUndo ? 1 : 0.3 }}>↶</button>
@@ -401,12 +502,12 @@ export default function Home() {
               </div>
             )}
 
-            <div style={S.headerSub}>Upload · Restyle · Export · developed by Frida</div>
+            <div style={S.headerSub}>Assemble · Restyle · Export · developed by Frida</div>
           </div>
         </header>
 
         <main style={S.main}>
-          {!parsed ? (
+          {!hasPanels ? (
             <div style={S.uploadWrapper}>
               <div
                 style={{...S.dropzone, ...(dragOver ? S.dropzoneActive : {})}}
@@ -416,7 +517,7 @@ export default function Home() {
                 onClick={() => fileInputRef.current?.click()}
               >
                 <input ref={fileInputRef} type="file" accept=".svg"
-                  style={{ display:"none" }} onChange={e => loadFile(e.target.files[0])} />
+                  style={{ display:"none" }} onChange={e => { loadFile(e.target.files[0]); e.target.value = ""; }} />
                 {loading
                   ? <div style={S.uploadMsg}>⟳ Parsing SVG…</div>
                   : <>
@@ -439,19 +540,83 @@ export default function Home() {
               </div>
             </div>
           ) : (
-            <div style={S.editorLayout}>
+            <div className="editor-layout" style={S.editorLayout}>
               {/* ── SIDEBAR ── */}
-              <aside style={S.sidebar}>
+              <aside className="editor-sidebar" style={S.sidebar}>
                 {/* File info + tabs */}
                 <div style={S.sideTop}>
                   <div style={S.sectionTitle}>
                     <span style={S.chartBadge}>{patch?.label || parsed.chartType}</span>
                     <button style={S.resetBtn}
-                      onClick={() => { setSvgText(null); setParsed(null); setFileName(""); }}>
-                      ↩ New file
+                      onClick={resetProject}>
+                      New project
                     </button>
                   </div>
                   <div style={S.fileName}>{fileName}</div>
+
+                  <input ref={fileInputRef} type="file" accept=".svg"
+                    style={{ display:"none" }} onChange={e => { loadFile(e.target.files[0]); e.target.value = ""; }} />
+
+                  <div style={S.projectRow}>
+                    <input
+                      value={projectName}
+                      onChange={e => setProjectName(e.target.value)}
+                      style={S.projectInput}
+                      aria-label="Project name"
+                    />
+                    <button onClick={() => fileInputRef.current?.click()} style={S.addPanelBtn}>
+                      Add SVG
+                    </button>
+                    <button onClick={loadExample} style={S.addPanelBtn}>
+                      Sample
+                    </button>
+                  </div>
+
+                  <div style={S.panelStrip}>
+                    {panels.map((panel, index) => (
+                      <div key={panel.id}
+                        style={{ ...S.panelItem, ...(panel.id === activePanelId ? S.panelItemActive : {}) }}
+                        onClick={() => selectPanel(panel.id)}
+                      >
+                        <span style={S.panelLabel}>{panel.label || labelForIndex(index)}</span>
+                        <span style={S.panelName}>{panel.fileName}</span>
+                        <button
+                          title="Move panel left"
+                          disabled={index === 0}
+                          onClick={e => { e.stopPropagation(); movePanel(panel.id, -1); }}
+                          style={S.panelIconBtn}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          title="Move panel right"
+                          disabled={index === panels.length - 1}
+                          onClick={e => { e.stopPropagation(); movePanel(panel.id, 1); }}
+                          style={S.panelIconBtn}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          title="Delete panel"
+                          onClick={e => { e.stopPropagation(); deletePanel(panel.id); }}
+                          style={S.panelIconBtn}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={S.viewToggle}>
+                    <button style={{ ...S.viewToggleBtn, ...(viewMode === "panel" ? S.viewToggleBtnActive : {}) }}
+                      onClick={() => setViewMode("panel")}>
+                      Active
+                    </button>
+                    <button style={{ ...S.viewToggleBtn, ...(viewMode === "layout" ? S.viewToggleBtnActive : {}) }}
+                      onClick={() => setViewMode("layout")}>
+                      Layout
+                    </button>
+                  </div>
 
                   {/* Tabs */}
                   <div style={S.tabs}>
@@ -546,23 +711,25 @@ export default function Home() {
                 {/* ── EXPORT TAB ── */}
                 {activeTab === "export" && (
                   <div style={S.sideSection}>
-                    <ExportBar svgText={previewSvg} fileName={fileName} />
+                    <ExportBar svgText={exportSvg} fileName={exportName} />
                   </div>
                 )}
               </aside>
 
               {/* ── PREVIEW ── */}
-              <div style={S.previewPane} ref={previewRef}>
+              <div className="preview-pane" style={S.previewPane} ref={previewRef}>
                 <div style={{ position:"relative", width:"100%", height:"100%" }}>
                   {/* Compare button */}
-                  <button
-                    onMouseDown={() => setShowOriginal(true)}
-                    onMouseUp={() => setShowOriginal(false)}
-                    onMouseLeave={() => setShowOriginal(false)}
-                    style={S.compareBtn}
-                  >
-                    {showOriginal ? "Original" : "Compare"}
-                  </button>
+                  {viewMode === "panel" && (
+                    <button
+                      onMouseDown={() => setShowOriginal(true)}
+                      onMouseUp={() => setShowOriginal(false)}
+                      onMouseLeave={() => setShowOriginal(false)}
+                      style={S.compareBtn}
+                    >
+                      {showOriginal ? "Original" : "Compare"}
+                    </button>
+                  )}
 
                   {/* Zoom indicator */}
                   <div style={S.zoomIndicator}>
@@ -574,10 +741,10 @@ export default function Home() {
 
                   <div data-preview="true"
                     style={{ ...S.previewInner, transform: `scale(${zoomLevel})`, transformOrigin: "center" }}
-                    onClick={handlePreviewClick}
-                    dangerouslySetInnerHTML={{ __html: showOriginal ? (parsed.svgText || "") : (previewSvg || "") }}
+                    onClick={viewMode === "panel" ? handlePreviewClick : undefined}
+                    dangerouslySetInnerHTML={{ __html: displaySvg }}
                   />
-                  {selectedTextId && parsed?.textNodes?.length > 0 && !showOriginal && (
+                  {viewMode === "panel" && selectedTextId && parsed?.textNodes?.length > 0 && !showOriginal && (
                     <PreviewOverlay
                       previewRef={previewRef}
                       textNodes={parsed.textNodes}
@@ -641,6 +808,24 @@ const S = {
   chartBadge:   { fontSize:11, padding:"2px 9px", background:`${ACCENT}22`, color:ACCENT, borderRadius:20, border:`1px solid ${ACCENT}44`, fontFamily:DISPLAY, fontWeight:700 },
   resetBtn:     { fontSize:11, background:"none", border:`1px solid ${BORDER}`, color:MUTED, borderRadius:7, padding:"2px 9px", cursor:"pointer" },
   fileName:     { fontSize:10, color:MUTED, wordBreak:"break-all", marginBottom:10 },
+  projectRow:   { display:"flex", gap:6, marginBottom:10 },
+  projectInput: { flex:1, minWidth:0, padding:"6px 8px", borderRadius:6, border:`1px solid ${BORDER}`,
+                  background:"#101018", color:TEXT, fontFamily:MONO, fontSize:11 },
+  addPanelBtn:  { flexShrink:0, padding:"6px 9px", borderRadius:6, border:`1px solid ${ACCENT}55`,
+                  background:`${ACCENT}18`, color:ACCENT, fontFamily:MONO, fontSize:10, cursor:"pointer" },
+  panelStrip:   { display:"flex", flexDirection:"column", gap:5, marginBottom:10 },
+  panelItem:    { display:"grid", gridTemplateColumns:"24px minmax(0,1fr) 22px 22px 22px", alignItems:"center",
+                  gap:4, padding:"5px 6px", border:`1px solid ${BORDER}`, borderRadius:7,
+                  background:"#111119", cursor:"pointer" },
+  panelItemActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}16` },
+  panelLabel:   { color:ACCENT, fontWeight:700, fontSize:11 },
+  panelName:    { color:MUTED, fontSize:10, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" },
+  panelIconBtn: { width:22, height:22, borderRadius:5, border:`1px solid ${BORDER}`, background:"none",
+                  color:MUTED, fontSize:12, lineHeight:1, cursor:"pointer" },
+  viewToggle:   { display:"grid", gridTemplateColumns:"1fr 1fr", gap:4, marginBottom:10 },
+  viewToggleBtn:{ padding:"6px 0", borderRadius:7, border:`1px solid ${BORDER}`, background:"none",
+                  color:MUTED, fontFamily:MONO, fontSize:10, cursor:"pointer" },
+  viewToggleBtnActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
 
   tabs:        { display:"flex", gap:4, marginTop:8 },
   tab:         { flex:1, padding:"6px 0", background:"none", border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, fontSize:10, cursor:"pointer", fontFamily:MONO, transition:"all 0.15s" },

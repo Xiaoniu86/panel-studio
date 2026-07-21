@@ -34,6 +34,12 @@ type FigurePanel = {
 };
 ```
 
+Initial implementation note:
+
+- `lib/panelProject.js` now provides panel ids, default alphabetical labels, SVG metric extraction, and a first-pass composed master SVG.
+- The current editor edits one active panel at a time, while the layout preview composes all loaded panels.
+- Per-panel editable state is stored on each panel so switching, deleting, and reordering can evolve without rewriting the project model.
+
 ## Panel Frame
 
 ```ts

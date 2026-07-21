@@ -26,16 +26,9 @@
 ### P1: Mobile And Narrow Layouts Are Not Supported
 
 - Area: editor layout
-- Risk: sidebar and preview become cramped on split-screen or narrow devices.
-- Evidence: fixed `300px 1fr` grid and fixed viewport-height panels. In a 390 x 844 browser smoke test, the sample chart loaded but the preview SVG measured as `0 x 0`, making it effectively invisible.
-- Fix direction: add breakpoints and/or collapsible inspector panels.
-
-### P1: Product Branding Still Uses SVG Themer
-
-- Area: visible UI, browser title
-- Risk: users see the old tool identity instead of `Panel Studio`.
-- Evidence: browser smoke test showed page title and header text as `SVG Themer`.
-- Fix direction: rename visible product surfaces after the fused app shell is introduced.
+- Risk: split-screen and mobile workflows still need deeper design review as multi-panel controls grow.
+- Evidence: the confirmed 390 x 844 preview collapse was fixed with a breakpoint, but the inspector is still dense on narrow screens.
+- Fix direction: add a mature collapsible inspector and denser panel controls.
 
 ### P1: PNG Export Has Fragile Dimension Handling
 
@@ -64,4 +57,12 @@
 
 ## Resolved
 
-- None yet.
+### 2026-07-21: Product Branding Still Used SVG Themer
+
+- Area: visible UI, browser title
+- Fix: renamed visible product shell and browser title to `Panel Studio`.
+
+### 2026-07-21: Narrow Preview Could Collapse To 0 x 0
+
+- Area: editor layout
+- Fix: added a responsive breakpoint for the editor shell and verified the sample preview at 390 x 844.

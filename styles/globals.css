@@ -49,6 +49,25 @@ input[type="range"]::-webkit-slider-thumb:hover {
   display: block;
 }
 
+@media (max-width: 760px) {
+  .editor-layout {
+    display: flex !important;
+    flex-direction: column !important;
+    height: auto !important;
+  }
+
+  .editor-sidebar {
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  .preview-pane {
+    min-height: 320px !important;
+    height: 60vh !important;
+    width: 100% !important;
+  }
+}
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }

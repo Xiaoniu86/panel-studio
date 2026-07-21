@@ -13,3 +13,9 @@
 - Verified lint passes with no warnings and production build passes.
 - Ran desktop and narrow browser smoke tests against the built-in sample SVG.
 - Recorded baseline UI/display risks: old `SVG Themer` branding, narrow-preview invisibility, dependency hardening, and network-fragile Google Fonts optimization.
+- Renamed the visible app shell and browser title to `Panel Studio`.
+- Added the first project/panel workspace model with alphabetical panel labels.
+- Added active-panel and layout-preview modes.
+- Added panel strip controls for selecting, deleting, and reordering panels.
+- Added a first-pass composed master SVG that preserves nested SVG text nodes.
+- Added a responsive breakpoint that fixes the confirmed 390px preview collapse.
