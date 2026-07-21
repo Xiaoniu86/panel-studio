@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 300">
+  <rect width="120" height="300" fill="#f0fff4"/>
+  <rect x="25" y="25" width="70" height="250" fill="#178a57"/>
+  <text x="60" y="160" text-anchor="middle" font-family="Arial" font-size="22" fill="white" transform="rotate(-90 60 160)">tall</text>
+</svg>

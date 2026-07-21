@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 120">
+  <rect width="500" height="120" fill="#e8f1ff"/>
+  <path d="M20 90 C120 10 210 120 320 35 S440 25 480 95" fill="none" stroke="#1261a6" stroke-width="8"/>
+  <text x="250" y="68" text-anchor="middle" font-family="Arial" font-size="28" fill="#123">wide panel</text>
+</svg>
