@@ -23,6 +23,7 @@ const INITIAL_EDITABLE = {
   gradientEdits: {},
   canvasPadding: { top: 0, bottom: 0, left: 0, right: 0 },
   canvasPaddingColor: "#ffffff",
+  lastPalettePreset: null,
 };
 
 const NEUTRAL = new Set(['#ffffff', '#000000']);
@@ -63,6 +64,17 @@ function buildInitialEditable(parsed, patch) {
     gradientEdits: {},
     canvasPadding: { top: 0, bottom: 0, left: 0, right: 0 },
     canvasPaddingColor: "#ffffff",
+    lastPalettePreset: null,
+  };
+}
+
+function buildPaletteRecord(preset, scope) {
+  return {
+    label: preset.label,
+    type: preset.type || "",
+    colors: preset.colors,
+    scope,
+    appliedAt: new Date().toISOString(),
   };
 }
 
@@ -199,6 +211,8 @@ export default function Home() {
   const previewRef = useRef();
   const panelDragRef = useRef(null);
   const suppressCanvasClickRef = useRef(false);
+  const statusTimerRef = useRef(null);
+  const [statusMessage, setStatusMessage] = useState(null);
 
   // ── Undo/redo managed editable state ──────────────────────────────────────
   const {
@@ -209,6 +223,7 @@ export default function Home() {
   } = useUndoRedo(INITIAL_EDITABLE);
 
   const { colorMap, controls, textEdits, globalFont, globalFontSize, gradientEdits, canvasPadding, canvasPaddingColor } = editable;
+  const lastPalettePreset = editable.lastPalettePreset || null;
   const hasPanels = panels.length > 0;
   const activePanelIndex = panels.findIndex(panel => panel.id === activePanelId);
   const activePanel = activePanelIndex >= 0 ? panels[activePanelIndex] : null;
@@ -274,18 +289,33 @@ export default function Home() {
     })
   ), [activePanelId, editable, fileName, panels, parsed, patch, previewSvg, svgText]);
 
+  const showStatus = useCallback((message, tone = "ok") => {
+    setStatusMessage({ message, tone });
+    if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setStatusMessage(null), 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+    };
+  }, []);
+
   const downloadProjectJson = useCallback(() => {
     if (!panels.length) return;
+    const currentPanels = getCurrentPanelsForProject().map(panel => ({
+      ...panel,
+      editable: panel.editable || INITIAL_EDITABLE,
+    }));
+    const activeProjectPanel = currentPanels.find(panel => panel.id === activePanelId);
     const project = buildProjectDocument({
       projectName,
       activePanelId,
       layoutSettings,
       paletteScope,
       visualTextSize,
-      panels: getCurrentPanelsForProject().map(panel => ({
-        ...panel,
-        editable: panel.editable || INITIAL_EDITABLE,
-      })),
+      currentPalettePreset: activeProjectPanel?.editable?.lastPalettePreset || null,
+      panels: currentPanels,
     });
 
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
@@ -295,7 +325,8 @@ export default function Home() {
     a.download = getProjectDownloadName(project.projectName);
     a.click();
     URL.revokeObjectURL(url);
-  }, [activePanelId, getCurrentPanelsForProject, layoutSettings, paletteScope, panels.length, projectName, visualTextSize]);
+    showStatus("Project JSON exported.");
+  }, [activePanelId, getCurrentPanelsForProject, layoutSettings, paletteScope, panels.length, projectName, showStatus, visualTextSize]);
 
   const syncEditorFromPanel = useCallback((panel) => {
     setActivePanelId(panel.id);
@@ -363,13 +394,15 @@ export default function Home() {
       setZoomLevel(1);
       setSnapGuides([]);
       syncEditorFromPanel(activeImportedPanel);
+      showStatus(`Imported ${importedPanels.length} panel${importedPanels.length === 1 ? "" : "s"} from Project JSON.`);
     } catch (err) {
       console.error(err);
+      showStatus("Project import failed.", "error");
       alert("Project import failed: " + err.message);
     } finally {
       setLoading(false);
     }
-  }, [syncEditorFromPanel]);
+  }, [showStatus, syncEditorFromPanel]);
 
   const updateLayoutSetting = useCallback((key, value) => {
     setLayoutSettings(prev => ({ ...prev, [key]: value }));
@@ -530,13 +563,15 @@ export default function Home() {
 
       setPanels(prev => [...prev, ...importedPanels]);
       syncEditorFromPanel(importedPanels[importedPanels.length - 1]);
+      showStatus(`Added ${importedPanels.length} SVG panel${importedPanels.length === 1 ? "" : "s"}.`);
     } catch (err) {
       console.error(err);
+      showStatus("SVG import failed.", "error");
       alert("Error loading SVG: " + err.message);
     } finally {
       setLoading(false);
     }
-  }, [importProjectJson, syncEditorFromPanel]);
+  }, [importProjectJson, showStatus, syncEditorFromPanel]);
 
   useEffect(() => {
     if (!activePanelId || !parsed) return;
@@ -1013,11 +1048,13 @@ export default function Home() {
 
   const [expandedPresetCat, setExpandedPresetCat] = useState("Colorblind-safe");
   const applyPreset = useCallback((preset) => {
+    const paletteRecord = buildPaletteRecord(preset, paletteScope);
     if (paletteScope === "global") {
       setPanels(prev => prev.map(panel => {
         const nextEditable = {
           ...panel.editable,
           colorMap: buildPresetColorMap(panel.parsed?.colorGroups, preset),
+          lastPalettePreset: paletteRecord,
         };
         const nextPanel = {
           ...panel,
@@ -1030,13 +1067,19 @@ export default function Home() {
         }
         return nextPanel;
       }));
+      showStatus(`Applied ${preset.label} to all panels.`);
       return;
     }
 
     setEditable(prev => {
-      return { ...prev, colorMap: buildPresetColorMap(parsed?.colorGroups, preset) };
+      return {
+        ...prev,
+        colorMap: buildPresetColorMap(parsed?.colorGroups, preset),
+        lastPalettePreset: paletteRecord,
+      };
     });
-  }, [activePanelId, paletteScope, parsed, setEditable]);
+    showStatus(`Applied ${preset.label} to selected panel.`);
+  }, [activePanelId, paletteScope, parsed, setEditable, showStatus]);
 
   // ── Example SVG (built-in scatter plot) ──────────────────────────────────────
   const EXAMPLE_SVG = useMemo(() => `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
@@ -1155,6 +1198,14 @@ export default function Home() {
             )}
 
             <div style={S.headerSub}>Assemble · Restyle · Export · developed by Frida</div>
+            {statusMessage && (
+              <div style={{
+                ...S.statusPill,
+                ...(statusMessage.tone === "error" ? S.statusPillError : S.statusPillOk),
+              }}>
+                {statusMessage.message}
+              </div>
+            )}
           </div>
         </header>
 
@@ -1188,7 +1239,7 @@ export default function Home() {
               <button onClick={loadExample} style={S.exampleBtn}>
                 ✦ Try with a sample chart
               </button>
-              <button onClick={() => projectInputRef.current?.click()} style={{ ...S.exampleBtn, background:"#1A1A24", borderColor:BORDER, color:TEXT }}>
+              <button onClick={() => projectInputRef.current?.click()} style={{ ...S.exampleBtn, background:"#1A1A24", border:`1.5px solid ${BORDER}`, color:TEXT }}>
                 Import Project JSON
               </button>
               <div style={S.badgeRow}>
@@ -1533,6 +1584,12 @@ export default function Home() {
                   <>
                     <div style={S.sideSection}>
                       <div style={S.sectionLabel}>PALETTE PRESETS</div>
+                      {lastPalettePreset && (
+                        <div style={S.currentPreset}>
+                          Current: {lastPalettePreset.label}
+                          {lastPalettePreset.scope ? ` · ${lastPalettePreset.scope}` : ""}
+                        </div>
+                      )}
                       {PRESET_CATEGORIES.map(cat => (
                         <div key={cat.label} style={S.presetCategory}>
                           <div
@@ -1671,6 +1728,11 @@ const S = {
   logoMark:    { fontSize:22, color:ACCENT },
   logoText:    { fontFamily:DISPLAY, fontSize:20, fontWeight:800, letterSpacing:"-0.03em", color:TEXT },
   headerSub:   { fontSize:11, color:MUTED, marginLeft:"auto" },
+  statusPill:  { maxWidth:320, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap",
+                 fontSize:10, padding:"4px 9px", borderRadius:999, border:`1px solid ${BORDER}`,
+                 background:"#111119", flexShrink:1 },
+  statusPillOk:{ color:ACCENT, border:`1px solid ${ACCENT}55`, background:`${ACCENT}16` },
+  statusPillError:{ color:"#ff8a9a", border:"1px solid #ff8a9a66", background:"#32141d" },
   main:        { flex:1, padding:"20px 28px", maxWidth:1680, margin:"0 auto", width:"100%" },
 
   undoBtn:     { fontSize:16, background:"none", border:`1px solid ${BORDER}`, color:TEXT,
@@ -1680,7 +1742,7 @@ const S = {
   dropzone:    { width:"100%", maxWidth:580, border:`2px dashed ${BORDER}`, borderRadius:18,
                  padding:"64px 36px", display:"flex", flexDirection:"column", alignItems:"center",
                  gap:12, cursor:"pointer", transition:"all 0.2s", background:SURFACE },
-  dropzoneActive: { borderColor:ACCENT, background:"#1a1a28", transform:"scale(1.01)" },
+  dropzoneActive: { border:`2px dashed ${ACCENT}`, background:"#1a1a28", transform:"scale(1.01)" },
   uploadIcon:  { fontSize:32, opacity:0.4 },
   uploadMsg:   { fontSize:15, color:TEXT, textAlign:"center" },
   uploadSub:   { fontSize:11, color:MUTED, textAlign:"center" },
@@ -1708,7 +1770,7 @@ const S = {
   panelItem:    { display:"grid", gridTemplateColumns:"24px minmax(0,1fr) 22px 22px 22px", alignItems:"center",
                   gap:4, padding:"5px 6px", border:`1px solid ${BORDER}`, borderRadius:7,
                   background:"#111119", cursor:"pointer" },
-  panelItemActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}16` },
+  panelItemActive: { border:`1px solid ${ACCENT}66`, background:`${ACCENT}16` },
   panelLabel:   { color:ACCENT, fontWeight:700, fontSize:11 },
   panelName:    { color:MUTED, fontSize:10, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" },
   panelIconBtn: { width:22, height:22, borderRadius:5, border:`1px solid ${BORDER}`, background:"none",
@@ -1716,7 +1778,7 @@ const S = {
   viewToggle:   { display:"grid", gridTemplateColumns:"1fr 1fr", gap:4, marginBottom:10 },
   viewToggleBtn:{ padding:"6px 0", borderRadius:7, border:`1px solid ${BORDER}`, background:"none",
                   color:MUTED, fontFamily:MONO, fontSize:10, cursor:"pointer" },
-  viewToggleBtnActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
+  viewToggleBtnActive: { border:`1px solid ${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
   layoutControls: { borderTop:`1px solid ${BORDER}`, paddingTop:10 },
   controlGrid:  { display:"grid", gridTemplateColumns:"1fr 1fr", gap:6, marginBottom:8 },
   miniField:    { display:"flex", flexDirection:"column", gap:4, minWidth:0 },
@@ -1735,14 +1797,16 @@ const S = {
   scopeToggle:  { display:"grid", gridTemplateColumns:"1fr 1fr", gap:4, marginBottom:10 },
   scopeBtn:     { padding:"6px 0", borderRadius:7, border:`1px solid ${BORDER}`, background:"none",
                   color:MUTED, fontFamily:MONO, fontSize:10, cursor:"pointer" },
-  scopeBtnActive: { borderColor:`${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
+  scopeBtnActive: { border:`1px solid ${ACCENT}66`, background:`${ACCENT}22`, color:ACCENT },
   scopeHint:    { minHeight:28, fontSize:10, color:MUTED, lineHeight:1.4, marginBottom:8 },
 
   tabs:        { display:"flex", gap:4, marginTop:8 },
   tab:         { flex:1, padding:"6px 0", background:"none", border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, fontSize:10, cursor:"pointer", fontFamily:MONO, transition:"all 0.15s" },
-  tabActive:   { background:`${ACCENT}22`, borderColor:`${ACCENT}66`, color:ACCENT },
+  tabActive:   { background:`${ACCENT}22`, border:`1px solid ${ACCENT}66`, color:ACCENT },
 
   presetCategory:{ marginBottom:4, borderBottom:`1px solid ${BORDER}66`, paddingBottom:2 },
+  currentPreset: { margin:"-2px 0 8px", padding:"5px 7px", borderRadius:6, border:`1px solid ${ACCENT}33`,
+                  background:`${ACCENT}10`, color:MUTED, fontSize:9, lineHeight:1.35 },
   presetCategoryHeader:{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8,
                   padding:"6px 0", cursor:"pointer", userSelect:"none" },
   presetCategoryDesc:{ marginTop:2, fontSize:9, color:MUTED, lineHeight:1.35 },

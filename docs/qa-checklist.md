@@ -43,6 +43,7 @@ Use SVG files in `fixtures/svg/`.
 - Confirm 1x/2x/3x/4x PNG options remain available once implemented.
 - Confirm Export shows a clean-output indicator and final SVG does not contain selection rectangles, resize handles, or snap guide overlays.
 - Export Project JSON and confirm the downloaded file contains `schemaVersion: 1` and embedded panel SVG text.
+- Export Project JSON after applying a preset and confirm it contains `currentPalettePreset` plus panel `lastPalettePreset` metadata.
 - Import Project JSON and confirm it replaces the current project while restoring the active panel, labels, layout, colors, and text edits.
 
 ## Multi-Panel Checks
@@ -71,6 +72,7 @@ These apply after the fused MVP exists.
 - Confirm palette presets are grouped into Colorblind-safe, Sequential, Journal, and General.
 - Confirm each palette preset shows a visible swatch preview, type tag, and short usage note.
 - Apply at least one colorblind-safe palette and one single-hue sequential palette.
+- Confirm applying a palette shows a short status message and the preset section displays the current preset.
 - Confirm applying a palette to all panels maps each panel's first data series to the same first theme color.
 - Confirm neutral text, axes, and grid colors are not unexpectedly remapped by palette presets.
 - Edit one text node in a selected panel.

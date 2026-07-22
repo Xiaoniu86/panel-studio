@@ -28,6 +28,8 @@
 - Reorganized palette presets into Colorblind-safe, Sequential, Journal, and General categories with short usage notes.
 - Added colorblind-safe categorical palettes and single-hue light-to-dark sequential palettes.
 - Added Project JSON v1 export/import with embedded SVG sources and editable panel state.
+- Added lightweight status feedback for SVG import, Project JSON import/export, and palette preset application.
+- Added current/last palette preset metadata to Project JSON.
 - Added an export cleanliness indicator so final SVG/PNG output can be checked for editor-only marks.
 - Reorganized the left project controls so project import, SVG add, and sample actions are visually separated from the project name.
 - Injected stable text ids and changed the text selection overlay to pixel-aligned rendered bounds.
