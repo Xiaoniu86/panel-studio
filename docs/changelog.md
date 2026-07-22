@@ -30,7 +30,9 @@
 - Added Project JSON v1 export/import with embedded SVG sources and editable panel state.
 - Added lightweight status feedback for SVG import, Project JSON import/export, and palette preset application.
 - Added current/last palette preset metadata to Project JSON.
+- Added Project JSON normalization for safer imports and clearer project-file errors.
 - Added an export cleanliness indicator so final SVG/PNG output can be checked for editor-only marks.
+- Added export diagnostics for final SVG size and retained SVG text nodes.
 - Reorganized the left project controls so project import, SVG add, and sample actions are visually separated from the project name.
 - Injected stable text ids and changed the text selection overlay to pixel-aligned rendered bounds.
 - Added multi-file SVG upload for file picker and drag-and-drop.

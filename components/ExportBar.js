@@ -20,7 +20,14 @@ if (typeof document !== 'undefined') {
   }
 }
 
-export default function ExportBar({ svgText, fileName, onDownloadProject, canDownloadProject = false, exportIsClean = true }) {
+export default function ExportBar({
+  svgText,
+  fileName,
+  onDownloadProject,
+  canDownloadProject = false,
+  exportIsClean = true,
+  exportDiagnostics = null,
+}) {
   const [pngScale,   setPngScale]   = useState(3);
   const [exporting,  setExporting]  = useState(null);  // null | "png" | "done"
 
@@ -100,13 +107,13 @@ export default function ExportBar({ svgText, fileName, onDownloadProject, canDow
     <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
       {/* SVG */}
       <button onClick={downloadSVG} disabled={!svgText}
-        style={{ ...btnStyle, background:`${ACCENT}22`, borderColor:`${ACCENT}55`,
+        style={{ ...btnStyle, background:`${ACCENT}22`, border:`1px solid ${ACCENT}55`,
           color: svgText ? ACCENT : MUTED }}>
         ↓ Download SVG
       </button>
 
       <button onClick={onDownloadProject} disabled={!canDownloadProject}
-        style={{ ...btnStyle, background:"#1A1A24", borderColor:BORDER,
+        style={{ ...btnStyle, background:"#1A1A24", border:`1px solid ${BORDER}`,
           color: canDownloadProject ? TEXT : MUTED }}>
         ↓ Export Project JSON
       </button>
@@ -114,7 +121,7 @@ export default function ExportBar({ svgText, fileName, onDownloadProject, canDow
       {/* PNG row */}
       <div style={{ display:"flex", gap:6, alignItems:"center" }}>
         <button onClick={downloadPNG} disabled={!svgText || exporting === "png"}
-          style={{ ...btnStyle, flex:1, background:`${GREEN}22`, borderColor:`${GREEN}55`,
+          style={{ ...btnStyle, flex:1, background:`${GREEN}22`, border:`1px solid ${GREEN}55`,
             color: svgText ? GREEN : MUTED }}>
           {exporting === "png" ? (
             <span style={{ display:"inline-flex", alignItems:"center", gap:6 }}>
@@ -142,6 +149,21 @@ export default function ExportBar({ svgText, fileName, onDownloadProject, canDow
         For print, use SVG or set 3–4×.
       </div>
 
+      {exportDiagnostics && (
+        <div style={qualityGridStyle}>
+          <div>
+            <span style={qualityLabelStyle}>Size:</span>
+            <span>{exportDiagnostics.width && exportDiagnostics.height
+              ? `${Math.round(exportDiagnostics.width)} × ${Math.round(exportDiagnostics.height)}`
+              : "Unknown"}</span>
+          </div>
+          <div>
+            <span style={qualityLabelStyle}>Text:</span>
+            <span>{exportDiagnostics.textElementCount} SVG text node{exportDiagnostics.textElementCount === 1 ? "" : "s"}</span>
+          </div>
+        </div>
+      )}
+
       <div style={{
         fontSize:10,
         color: exportIsClean ? GREEN : "#E18727",
@@ -152,8 +174,8 @@ export default function ExportBar({ svgText, fileName, onDownloadProject, canDow
         padding:"7px 8px",
       }}>
         {exportIsClean
-          ? "Export is clean: editor handles and snap guides are omitted."
-          : "Export warning: editor-only marks were detected."}
+          ? "Export is clean: editor handles, grids, and snap guides are omitted."
+          : `Export warning: ${exportDiagnostics?.parseError || "editor-only marks were detected."}`}
       </div>
     </div>
   );
@@ -169,4 +191,23 @@ const btnStyle = {
   fontWeight:500,
   transition:"opacity 0.15s",
   textAlign:"center",
+};
+
+const qualityGridStyle = {
+  display:"grid",
+  gridTemplateColumns:"1fr",
+  gap:5,
+  fontSize:10,
+  color:MUTED,
+  lineHeight:1.4,
+  border:`1px solid ${BORDER}`,
+  background:"#111119",
+  borderRadius:7,
+  padding:"7px 8px",
+};
+
+const qualityLabelStyle = {
+  display:"inline-block",
+  minWidth:42,
+  color:"#555566",
 };

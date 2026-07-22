@@ -42,6 +42,7 @@ Use SVG files in `fixtures/svg/`.
 - Export PNG at the default 3x.
 - Confirm 1x/2x/3x/4x PNG options remain available once implemented.
 - Confirm Export shows a clean-output indicator and final SVG does not contain selection rectangles, resize handles, or snap guide overlays.
+- Confirm Export reports final SVG size and a nonzero SVG text-node count for figures with text.
 - Export Project JSON and confirm the downloaded file contains `schemaVersion: 1` and embedded panel SVG text.
 - Export Project JSON after applying a preset and confirm it contains `currentPalettePreset` plus panel `lastPalettePreset` metadata.
 - Import Project JSON and confirm it replaces the current project while restoring the active panel, labels, layout, colors, and text edits.

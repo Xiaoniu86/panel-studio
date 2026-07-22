@@ -12,7 +12,8 @@ import TextEditor   from "../components/TextEditor";
 import PreviewOverlay from "../components/PreviewOverlay";
 import ThemeManager from "../components/ThemeManager";
 import { PRESET_CATEGORIES } from "../lib/colorPresets";
-import { assertCompatibleProjectDocument, buildProjectDocument, getProjectDownloadName } from "../lib/projectFile";
+import { analyzeExportSvg } from "../lib/exportQuality";
+import { buildProjectDocument, getProjectDownloadName, normalizeProjectDocument } from "../lib/projectFile";
 
 const INITIAL_EDITABLE = {
   colorMap: {},
@@ -258,17 +259,14 @@ export default function Home() {
     return composePanelSvg(syncedPanels, layoutOptions);
   }, [layoutOptions, syncedPanels]);
 
-  const exportIsClean = useMemo(() => (
-    exportSvg
-      && !exportSvg.includes("data-panel-resize-handle")
-      && !exportSvg.includes("stroke-dasharray=\"7 4\"")
-  ), [exportSvg]);
+  const exportDiagnostics = useMemo(() => analyzeExportSvg(exportSvg), [exportSvg]);
 
   const canvasSvg = useMemo(() => {
     return composePanelSvg(syncedPanels, {
       ...layoutOptions,
       selectedPanelId: paletteScope === "selected" ? activePanelId : null,
       showSelection: paletteScope === "selected",
+      includeEditorChrome: true,
     });
   }, [activePanelId, layoutOptions, paletteScope, syncedPanels]);
 
@@ -314,6 +312,13 @@ export default function Home() {
       layoutSettings,
       paletteScope,
       visualTextSize,
+      exportSummary: {
+        width: exportDiagnostics.width,
+        height: exportDiagnostics.height,
+        textElementCount: exportDiagnostics.textElementCount,
+        panelCount: currentPanels.length,
+        isClean: exportDiagnostics.isClean,
+      },
       currentPalettePreset: activeProjectPanel?.editable?.lastPalettePreset || null,
       panels: currentPanels,
     });
@@ -326,7 +331,7 @@ export default function Home() {
     a.click();
     URL.revokeObjectURL(url);
     showStatus("Project JSON exported.");
-  }, [activePanelId, getCurrentPanelsForProject, layoutSettings, paletteScope, panels.length, projectName, showStatus, visualTextSize]);
+  }, [activePanelId, exportDiagnostics.height, exportDiagnostics.isClean, exportDiagnostics.textElementCount, exportDiagnostics.width, getCurrentPanelsForProject, layoutSettings, paletteScope, panels.length, projectName, showStatus, visualTextSize]);
 
   const syncEditorFromPanel = useCallback((panel) => {
     setActivePanelId(panel.id);
@@ -344,8 +349,7 @@ export default function Home() {
     setLoading(true);
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
-      assertCompatibleProjectDocument(data);
+      const data = normalizeProjectDocument(JSON.parse(text));
 
       const importedPanels = [];
       for (const savedPanel of data.panels) {
@@ -364,6 +368,7 @@ export default function Home() {
           gradientEdits: savedPanel.editable?.gradientEdits || initEditable.gradientEdits,
           canvasPadding: savedPanel.editable?.canvasPadding || initEditable.canvasPadding,
           canvasPaddingColor: savedPanel.editable?.canvasPaddingColor || initEditable.canvasPaddingColor,
+          lastPalettePreset: savedPanel.editable?.lastPalettePreset || data.currentPalettePreset || initEditable.lastPalettePreset,
         };
         const panel = {
           id: savedPanel.id || createPanelId(),
@@ -1697,7 +1702,8 @@ export default function Home() {
                       fileName={exportName}
                       onDownloadProject={downloadProjectJson}
                       canDownloadProject={hasPanels}
-                      exportIsClean={Boolean(exportIsClean)}
+                      exportIsClean={Boolean(exportDiagnostics.isClean)}
+                      exportDiagnostics={exportDiagnostics}
                     />
                   </div>
                 )}

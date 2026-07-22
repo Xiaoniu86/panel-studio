@@ -48,6 +48,7 @@ Initial implementation note:
 - Palette presets can be applied to the selected panel or globally; data colors are mapped by series order while neutral/text/axis colors are preserved.
 - Palette presets are organized as Colorblind-safe, Sequential, Journal, and General. Each preset can carry a `type` and `note` so the UI explains whether it is categorical, sequential, journal-style, or a general fallback.
 - Project JSON v1 stores the active `currentPalettePreset` summary and each panel's `lastPalettePreset` metadata so imported projects can show which preset was last applied.
+- Project JSON import is normalized before use: panel order, manual frames, labels, palette metadata, and missing optional fields are coerced to safe defaults.
 - Composed SVG panel groups carry `data-panel-scale`, and the layout core exposes cell metadata for scale-aware text normalization and future drag/snap layout.
 - The first global visual text-size normalizer sets internal SVG font sizes to `targetVisualSize / panelScale`, preserving editable `<text>` nodes.
 - Imported panels may carry `fitMetrics`, measured from rendered SVG content after removing common full-canvas white backgrounds. Layout uses `fitMetrics` before raw SVG metrics to avoid tiny panels caused by large blank viewBoxes.
@@ -58,6 +59,7 @@ Initial implementation note:
 - Drag resizing preserves the frame aspect ratio by default through `lockAspectRatio`; disabling it allows freeform frame resizing.
 - Selected Manual panels can be nudged with Arrow keys. Shift+Arrow uses the grid size when snapping is enabled, otherwise a 10 px step.
 - Export SVG is generated separately from the editor canvas state. Selection rectangles, resize handles, and snap guides are editor-only and should not appear in final exports.
+- Export diagnostics report final SVG size, retained SVG text-node count, and whether editor-only marks were detected.
 
 ## Panel Frame
 
