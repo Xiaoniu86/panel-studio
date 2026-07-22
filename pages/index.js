@@ -243,6 +243,12 @@ export default function Home() {
     return composePanelSvg(syncedPanels, layoutOptions);
   }, [layoutOptions, syncedPanels]);
 
+  const exportIsClean = useMemo(() => (
+    exportSvg
+      && !exportSvg.includes("data-panel-resize-handle")
+      && !exportSvg.includes("stroke-dasharray=\"7 4\"")
+  ), [exportSvg]);
+
   const canvasSvg = useMemo(() => {
     return composePanelSvg(syncedPanels, {
       ...layoutOptions,
@@ -1217,15 +1223,17 @@ export default function Home() {
                       style={S.projectInput}
                       aria-label="Project name"
                     />
-                    <button onClick={() => fileInputRef.current?.click()} style={S.addPanelBtn}>
-                      Add SVG
-                    </button>
-                    <button onClick={loadExample} style={S.addPanelBtn}>
-                      Sample
-                    </button>
-                    <button onClick={() => projectInputRef.current?.click()} style={S.addPanelBtn}>
-                      Import
-                    </button>
+                    <div style={S.projectActions}>
+                      <button onClick={() => projectInputRef.current?.click()} style={S.addPanelBtn}>
+                        Import project
+                      </button>
+                      <button onClick={() => fileInputRef.current?.click()} style={S.addPanelBtn}>
+                        Add SVG
+                      </button>
+                      <button onClick={loadExample} style={S.addPanelBtn}>
+                        Sample
+                      </button>
+                    </div>
                   </div>
 
                   <div style={S.panelStrip}>
@@ -1632,6 +1640,7 @@ export default function Home() {
                       fileName={exportName}
                       onDownloadProject={downloadProjectJson}
                       canDownloadProject={hasPanels}
+                      exportIsClean={Boolean(exportIsClean)}
                     />
                   </div>
                 )}
@@ -1689,10 +1698,11 @@ const S = {
   chartBadge:   { fontSize:11, padding:"2px 9px", background:`${ACCENT}22`, color:ACCENT, borderRadius:20, border:`1px solid ${ACCENT}44`, fontFamily:DISPLAY, fontWeight:700 },
   resetBtn:     { fontSize:11, background:"none", border:`1px solid ${BORDER}`, color:MUTED, borderRadius:7, padding:"2px 9px", cursor:"pointer" },
   fileName:     { fontSize:10, color:MUTED, wordBreak:"break-all", marginBottom:10 },
-  projectRow:   { display:"flex", gap:6, marginBottom:10 },
-  projectInput: { flex:1, minWidth:0, padding:"6px 8px", borderRadius:6, border:`1px solid ${BORDER}`,
+  projectRow:   { display:"flex", flexDirection:"column", gap:7, marginBottom:10 },
+  projectActions:{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:6 },
+  projectInput: { width:"100%", minWidth:0, padding:"6px 8px", borderRadius:6, border:`1px solid ${BORDER}`,
                   background:"#101018", color:TEXT, fontFamily:MONO, fontSize:11 },
-  addPanelBtn:  { flexShrink:0, padding:"6px 9px", borderRadius:6, border:`1px solid ${ACCENT}55`,
+  addPanelBtn:  { minWidth:0, padding:"6px 7px", borderRadius:6, border:`1px solid ${ACCENT}55`,
                   background:`${ACCENT}18`, color:ACCENT, fontFamily:MONO, fontSize:10, cursor:"pointer" },
   panelStrip:   { display:"flex", flexDirection:"column", gap:5, marginBottom:10 },
   panelItem:    { display:"grid", gridTemplateColumns:"24px minmax(0,1fr) 22px 22px 22px", alignItems:"center",

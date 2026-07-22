@@ -20,7 +20,7 @@ if (typeof document !== 'undefined') {
   }
 }
 
-export default function ExportBar({ svgText, fileName, onDownloadProject, canDownloadProject = false }) {
+export default function ExportBar({ svgText, fileName, onDownloadProject, canDownloadProject = false, exportIsClean = true }) {
   const [pngScale,   setPngScale]   = useState(3);
   const [exporting,  setExporting]  = useState(null);  // null | "png" | "done"
 
@@ -140,6 +140,20 @@ export default function ExportBar({ svgText, fileName, onDownloadProject, canDow
       <div style={{ fontSize:10, color:"#444", lineHeight:1.5 }}>
         PNG rendered at {pngScale}× native SVG resolution.
         For print, use SVG or set 3–4×.
+      </div>
+
+      <div style={{
+        fontSize:10,
+        color: exportIsClean ? GREEN : "#E18727",
+        lineHeight:1.5,
+        border:`1px solid ${exportIsClean ? GREEN : "#E18727"}33`,
+        background:`${exportIsClean ? GREEN : "#E18727"}12`,
+        borderRadius:7,
+        padding:"7px 8px",
+      }}>
+        {exportIsClean
+          ? "Export is clean: editor handles and snap guides are omitted."
+          : "Export warning: editor-only marks were detected."}
       </div>
     </div>
   );

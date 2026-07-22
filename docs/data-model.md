@@ -56,6 +56,7 @@ Initial implementation note:
 - Snap mode includes both grid snapping and magnetic snapping to other panel frame edges and centers, with transient snap guide lines shown during drag/resize.
 - Drag resizing preserves the frame aspect ratio by default through `lockAspectRatio`; disabling it allows freeform frame resizing.
 - Selected Manual panels can be nudged with Arrow keys. Shift+Arrow uses the grid size when snapping is enabled, otherwise a 10 px step.
+- Export SVG is generated separately from the editor canvas state. Selection rectangles, resize handles, and snap guides are editor-only and should not appear in final exports.
 
 ## Panel Frame
 
