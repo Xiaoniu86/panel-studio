@@ -33,7 +33,7 @@
 ### P1: Global Inspector Scope Is Not Yet Complete
 
 - Area: theming
-- Risk: palette presets and visual text normalization can apply globally, but manual color edits and individual text edits still operate on the selected panel.
+- Risk: palette presets, manual color edits, theme reset, and visual text normalization can apply globally, but individual text-node edits still operate on the selected panel.
 - Fix direction: add explicit global/selected scope handling for every inspector control.
 
 ### P1: Visual Text Normalization Is Font-Size Based Only

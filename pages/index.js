@@ -605,6 +605,28 @@ export default function Home() {
     resetHistory(INITIAL_EDITABLE);
   }, [resetHistory]);
 
+  const resetLayoutWorkspace = useCallback(() => {
+    setLayoutSettings({ ...DEFAULT_LAYOUT });
+    setPanels(prev => prev.map(panel => ({
+      ...panel,
+      manualFrame: null,
+      labelHidden: false,
+      customLabel: "",
+    })));
+    setZoomLevel(1);
+    setSnapGuides([]);
+    showStatus("Layout and labels reset.");
+  }, [showStatus]);
+
+  const resetActiveFrame = useCallback(() => {
+    if (!activePanelId) return;
+    setPanels(prev => prev.map(panel => (
+      panel.id === activePanelId ? { ...panel, manualFrame: null } : panel
+    )));
+    setSnapGuides([]);
+    showStatus("Selected frame reset.");
+  }, [activePanelId, showStatus]);
+
   const selectPanel = useCallback((id) => {
     const panel = panels.find(item => item.id === id);
     if (panel) syncEditorFromPanel(panel);
@@ -772,6 +794,40 @@ export default function Home() {
       canvasPaddingColor: data.canvasPaddingColor ?? prev.canvasPaddingColor,
     }));
   }, [setEditable]);
+
+  const resetThemeScope = useCallback(() => {
+    if (!activePanel) return;
+
+    if (paletteScope === "global") {
+      let nextActiveEditable = null;
+      let nextActivePreview = null;
+      const nextPanels = panels.map(panel => {
+        const nextEditable = buildInitialEditable(panel.parsed, panel.patch);
+        const nextPanel = {
+          ...panel,
+          editable: nextEditable,
+          previewSvg: themedSvgFromPanel(panel, nextEditable),
+        };
+        if (panel.id === activePanelId) {
+          nextActiveEditable = nextEditable;
+          nextActivePreview = nextPanel.previewSvg;
+        }
+        return nextPanel;
+      });
+      setPanels(nextPanels);
+      if (nextActiveEditable) setEditable(nextActiveEditable);
+      if (nextActivePreview) setPreviewSvg(nextActivePreview);
+      setSelectedTextId(null);
+      showStatus("Theme reset for all panels.");
+      return;
+    }
+
+    const nextEditable = buildInitialEditable(activePanel.parsed, activePanel.patch);
+    setEditable(nextEditable);
+    setPreviewSvg(themedSvgFromPanel(activePanel, nextEditable));
+    setSelectedTextId(null);
+    showStatus("Theme reset for selected panel.");
+  }, [activePanel, activePanelId, paletteScope, panels, setEditable, showStatus]);
 
   const normalizeVisualTextSize = useCallback(() => {
     const scaleByPanelId = new Map(layoutMeta.cells.map(cell => [cell.panel.id, cell.scale || 1]));
@@ -1355,7 +1411,12 @@ export default function Home() {
                   </div>
 
                   <div style={S.layoutControls}>
-                    <div style={S.sectionLabel}>LAYOUT</div>
+                    <div style={S.sectionTitle}>
+                      <div style={{ ...S.sectionLabel, marginBottom:0 }}>LAYOUT</div>
+                      <button onClick={resetLayoutWorkspace} style={S.resetBtn}>
+                        Reset layout
+                      </button>
+                    </div>
                     <label style={S.miniField}>
                       <span style={S.rowLabel}>Mode</span>
                       <select value={layoutSettings.mode}
@@ -1502,7 +1563,12 @@ export default function Home() {
                     )}
                     {activePanel && layoutSettings.mode === "manual" && (
                       <div style={S.manualFrameBox}>
-                        <div style={S.sectionLabel}>SELECTED FRAME</div>
+                        <div style={S.sectionTitle}>
+                          <div style={{ ...S.sectionLabel, marginBottom:0 }}>SELECTED FRAME</div>
+                          <button onClick={resetActiveFrame} style={S.resetBtn}>
+                            Reset frame
+                          </button>
+                        </div>
                         <div style={S.controlGrid}>
                           {[
                             ["x", "X", 0, 4000],
@@ -1586,7 +1652,12 @@ export default function Home() {
               {/* ── INSPECTOR ── */}
               <aside className="editor-inspector" style={S.inspector}>
                 <div style={S.sideTop}>
-                  <div style={S.sectionLabel}>INSPECTOR SCOPE</div>
+                  <div style={S.sectionTitle}>
+                    <div style={{ ...S.sectionLabel, marginBottom:0 }}>INSPECTOR SCOPE</div>
+                    <button onClick={resetThemeScope} style={S.resetBtn}>
+                      Reset theme
+                    </button>
+                  </div>
                   <div style={S.scopeToggle}>
                     <button style={{ ...S.scopeBtn, ...(paletteScope === "global" ? S.scopeBtnActive : {}) }}
                       onClick={() => { setPaletteScope("global"); setSelectedTextId(null); }}>

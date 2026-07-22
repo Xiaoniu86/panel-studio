@@ -64,6 +64,7 @@ These apply after the fused MVP exists.
 - Change label format between `A.`, `A`, `1.`, `1`, and hidden.
 - Change label position between above, left, right, and below.
 - Change label distance and confirm labels do not collide with panels.
+- Click Reset layout and confirm layout settings, manual frames, hidden labels, and custom labels return to defaults without deleting panels.
 - Change layout mode between auto wrap, grid, force row, and force column.
 - Change row alignment between top, center, and bottom.
 - Toggle preview grid on and off.
@@ -77,6 +78,8 @@ These apply after the fused MVP exists.
 - Confirm applying a palette to all panels maps each panel's first data series to the same first theme color.
 - In Global scope, manually remap one color and confirm matching original colors update across panels.
 - In Selected panel scope, manually remap one color and confirm only the active panel updates.
+- Click Reset theme in Selected panel scope and confirm only the active panel's colors/text/theme edits return to original.
+- Click Reset theme in Global scope and confirm all panels' colors/text/theme edits return to original.
 - Confirm neutral text, axes, and grid colors are not unexpectedly remapped by palette presets.
 - Edit one text node in a selected panel.
 - Click a text node and confirm the selection frame tightly surrounds the rendered text.
@@ -88,6 +91,7 @@ These apply after the fused MVP exists.
 - Drag the selected panel's bottom-right resize handle and confirm W/H controls update.
 - Confirm drag-resizing preserves the selected panel frame aspect ratio.
 - Toggle Lock ratio off and confirm drag-resizing can change W/H independently.
+- Click Reset frame in Manual mode and confirm only the selected panel frame returns to automatic placement.
 - Change selected-panel W/H numeric controls and confirm the panel frame resizes in the canvas.
 - Toggle Snap and confirm dragged panels snap to the grid only when enabled.
 - With Snap enabled, drag one panel near another panel's frame edge/center and confirm it magnetically aligns.
