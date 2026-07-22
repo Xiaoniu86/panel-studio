@@ -673,8 +673,33 @@ export default function Home() {
     if (e.dataTransfer.files?.length) loadFiles(e.dataTransfer.files);
   }, [loadFiles]);
 
-  const onColorChange = useCallback((old, nw) =>
-    setEditable(prev => ({ ...prev, colorMap: { ...prev.colorMap, [old]: nw } })), [setEditable]);
+  const onColorChange = useCallback((old, nw) => {
+    if (paletteScope === "global") {
+      setPanels(prev => prev.map(panel => {
+        if (!panel.parsed?.colorGroups?.[old]) return panel;
+        const baseEditable = panel.id === activePanelId ? editable : (panel.editable || INITIAL_EDITABLE);
+        const nextEditable = {
+          ...baseEditable,
+          colorMap: { ...(baseEditable.colorMap || {}), [old]: nw },
+        };
+        const nextPanel = {
+          ...panel,
+          editable: nextEditable,
+          previewSvg: themedSvgFromPanel(panel, nextEditable),
+        };
+        if (panel.id === activePanelId) {
+          setEditable(nextEditable);
+          setPreviewSvg(nextPanel.previewSvg);
+        }
+        return nextPanel;
+      }));
+      showStatus(`Mapped ${old} globally where present.`);
+      return;
+    }
+
+    setEditable(prev => ({ ...prev, colorMap: { ...prev.colorMap, [old]: nw } }));
+    showStatus(`Mapped ${old} in selected panel.`);
+  }, [activePanelId, editable, paletteScope, setEditable, showStatus]);
 
   const onControlChange = useCallback((k, v) =>
     setEditable(prev => ({ ...prev, controls: { ...prev.controls, [k]: v } })), [setEditable]);
@@ -1635,7 +1660,7 @@ export default function Home() {
                     </div>
                     <div style={S.sideSection}>
                       <div style={S.sectionLabel}>COLORS</div>
-                      <ColorMapper colorGroups={parsed.colorGroups} colorMap={colorMap} onChange={onColorChange} />
+                      <ColorMapper colorGroups={parsed.colorGroups} colorMap={colorMap} onChange={onColorChange} scope={paletteScope} />
                     </div>
                     {patch?.controls?.length > 0 && (
                       <div style={S.sideSection}>

@@ -75,6 +75,8 @@ These apply after the fused MVP exists.
 - Apply at least one colorblind-safe palette and one single-hue sequential palette.
 - Confirm applying a palette shows a short status message and the preset section displays the current preset.
 - Confirm applying a palette to all panels maps each panel's first data series to the same first theme color.
+- In Global scope, manually remap one color and confirm matching original colors update across panels.
+- In Selected panel scope, manually remap one color and confirm only the active panel updates.
 - Confirm neutral text, axes, and grid colors are not unexpectedly remapped by palette presets.
 - Edit one text node in a selected panel.
 - Click a text node and confirm the selection frame tightly surrounds the rendered text.

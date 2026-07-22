@@ -34,7 +34,7 @@ const CATEGORY_LABEL = {
   other:   "💬 Other",
 };
 
-export default function ColorMapper({ colorGroups, colorMap, onChange }) {
+export default function ColorMapper({ colorGroups, colorMap, onChange, scope = "selected" }) {
   const entries = Object.entries(colorGroups || {});
   const [collapsed, setCollapsed] = useState({ neutral: true });
 
@@ -68,6 +68,11 @@ export default function ColorMapper({ colorGroups, colorMap, onChange }) {
 
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:0 }}>
+      <div style={scopeHintStyle}>
+        {scope === "global"
+          ? "Manual color edits apply to matching original colors across all panels."
+          : "Manual color edits apply to the selected panel."}
+      </div>
       {categoryOrder.map(cat => {
         const items = byCategory[cat];
         if (!items || !items.length) return null;
@@ -114,6 +119,7 @@ export default function ColorMapper({ colorGroups, colorMap, onChange }) {
                     overflow:"hidden", border:`1.5px solid ${mapped === hex ? "#333" : ACCENT}`,
                     flexShrink:0 }}>
                     <input type="color" value={mapped}
+                      onInput={e => onChange(hex, e.target.value)}
                       onChange={e => onChange(hex, e.target.value)}
                       style={{ position:"absolute", top:-4, left:-4, width:34, height:34,
                         border:"none", cursor:"pointer" }} />
@@ -141,3 +147,14 @@ export default function ColorMapper({ colorGroups, colorMap, onChange }) {
     </div>
   );
 }
+
+const scopeHintStyle = {
+  fontSize:10,
+  color:MUTED,
+  lineHeight:1.4,
+  border:`1px solid ${BORDER}`,
+  background:"#111119",
+  borderRadius:7,
+  padding:"7px 8px",
+  marginBottom:6,
+};

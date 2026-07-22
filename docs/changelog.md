@@ -27,6 +27,7 @@
 - Changed palette presets to preserve neutral/text/axis colors while mapping data colors by series order.
 - Reorganized palette presets into Colorblind-safe, Sequential, Journal, and General categories with short usage notes.
 - Added colorblind-safe categorical palettes and single-hue light-to-dark sequential palettes.
+- Added selected-panel vs global scope behavior for manual color remapping.
 - Added Project JSON v1 export/import with embedded SVG sources and editable panel state.
 - Added lightweight status feedback for SVG import, Project JSON import/export, and palette preset application.
 - Added current/last palette preset metadata to Project JSON.
